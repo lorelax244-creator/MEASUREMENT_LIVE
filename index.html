@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.2</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.3</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -304,8 +304,10 @@ function detSeats(d){
       const a=cuts[s],b=cuts[s+1];let n=0,y1=DH,y2=0;
       for(let y=c.y1;y<c.y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){n++;if(y<y1)y1=y;if(y>y2)y2=y}
       if(n<minA*0.5||b-a<DW*0.05||y2-y1+1<DH*0.04||n/((b-a)*(y2-y1+1))<0.25)continue;
-      for(let y=y1;y<=y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){const q=(y*DW+x)*4;p[q]=255;p[q+1]=95;p[q+2]=162;p[q+3]=120}
-      out.push({x1:a,x2:b,y1,y2:y2+1,px:n});
+      let s1=1e9,s2=-1e9,d1=1e9,d2=-1e9,TL,BR,BL,TR;
+      for(let y=y1;y<=y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){const q=(y*DW+x)*4;p[q]=255;p[q+1]=95;p[q+2]=162;p[q+3]=120;
+        const su=x+y,df=x-y;if(su<s1){s1=su;TL=[x,y]}if(su>s2){s2=su;BR=[x+1,y+1]}if(df<d1){d1=df;BL=[x,y+1]}if(df>d2){d2=df;TR=[x+1,y]}}
+      out.push({x1:a,x2:b,y1,y2:y2+1,px:n,c:[TL,TR,BR,BL]});
     }
   }
   mx.putImageData(img,0,0);
@@ -318,18 +320,25 @@ function applyStairs(lines,SH){
   const n=frozen?steps.length:stepCount(),w=n===1?'schod':n>=2&&n<=4?'schody':'schodů';
   $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
 }
+function quadOf(pts){
+  if(!pts.length)return null;
+  const by=f=>pts.reduce((b,p)=>f(p)>f(b)?p:b);
+  return[by(p=>-(p[0]+p[1])),by(p=>p[0]-p[1]),by(p=>p[0]+p[1]),by(p=>-(p[0]-p[1]))];
+}
 function mergeCrates(r){
   let a=r.map(q=>({...q})),ch=true;
   while(ch){ch=false;
     outer:for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){
       const p=a[i],q=a[j],ox=Math.min(p.x2,q.x2)-Math.max(p.x1,q.x1),mw=Math.min(p.x2-p.x1,q.x2-q.x1);
       const gy=Math.max(p.y1,q.y1)-Math.min(p.y2,q.y2);
-      if(ox>=0.6*mw&&gy<=3){a[i]={x1:Math.min(p.x1,q.x1),x2:Math.max(p.x2,q.x2),y1:Math.min(p.y1,q.y1),y2:Math.max(p.y2,q.y2),px:p.px+q.px};a.splice(j,1);ch=true;break outer}
+      if(ox>=0.6*mw&&gy<=3){a[i]={x1:Math.min(p.x1,q.x1),x2:Math.max(p.x2,q.x2),y1:Math.min(p.y1,q.y1),y2:Math.max(p.y2,q.y2),px:p.px+q.px,c:quadOf([...(p.c||[]),...(q.c||[])])};a.splice(j,1);ch=true;break outer}
     }}
   return a;
 }
 function crateInfo(q){
-  const w=q.x2-q.x1,h=q.y2-q.y1,a=w/Math.max(1,h);
+  let w=q.x2-q.x1,h=q.y2-q.y1;
+  if(q.c){const L=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);w=(L(q.c[0],q.c[1])+L(q.c[3],q.c[2]))/2;h=(L(q.c[0],q.c[3])+L(q.c[1],q.c[2]))/2}
+  const a=w/Math.max(1,h);
   if(a>=2.5)return{n:1,face:'delší bok',ref:600,dims:'600 × 200'};
   if(a>=1.75)return{n:1,face:'kratší bok',ref:400,dims:'400 × 200'};
   if(a>=1.2)return{n:1,face:'shora',ref:600,dims:'600 × 400'};
@@ -339,16 +348,16 @@ const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
 function applyShapes(r,dw,dh){
   if(mode==='crates')r=mergeCrates(r);
   const f=W/dw,fy=H/dh;
-  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
+  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
     det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1),oy=Math.min(t.y2,q.y2)-Math.max(t.y1,q.y1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&oy>0&&dc<bd){bd=dc;best=i}});
-    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;t.hits++;t.miss=0}
+    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.hits++;t.miss=0}
     else t.miss++;
   }
-  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,hits:1,miss:0})});
+  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,hits:1,miss:0})});
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
   const n_=mode==='crates'?crateTotal():pillars.length,word=mode==='crates'?(n_===1?'přepravka':n_>=2&&n_<=4?'přepravky':'přepravek'):mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
@@ -560,7 +569,17 @@ function drawPillars(){
   pillars.forEach((q,i)=>{
     const x=q.x1*k,y=q.y1*k,w=(q.x2-q.x1)*k,h=(q.y2-q.y1)*k;
     if(!hasMask){ctx.fillStyle='rgba(255,95,162,.35)';ctx.fillRect(x,y,w,h)}
-    ctx.lineWidth=2*dpr;ctx.strokeStyle='#ff5fa2';ctx.strokeRect(x,y,w,h);
+    if(!(mode==='crates'&&q.c)){ctx.lineWidth=2*dpr;ctx.strokeStyle='#ff5fa2';ctx.strokeRect(x,y,w,h)}
+    if(mode==='crates'&&q.c){
+      const P=q.c.map(v=>[v[0]*k,v[1]*k]),ci=crateInfo(q);
+      ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(let j=1;j<4;j++)ctx.lineTo(P[j][0],P[j][1]);ctx.closePath();
+      ctx.lineWidth=5*dpr;ctx.strokeStyle='#000a';ctx.stroke();ctx.lineWidth=3*dpr;ctx.strokeStyle='#ffd23f';ctx.stroke();
+      for(let j=1;j<ci.n;j++){const u=j/ci.n,l=[P[0][0]+(P[3][0]-P[0][0])*u,P[0][1]+(P[3][1]-P[0][1])*u],r=[P[1][0]+(P[2][0]-P[1][0])*u,P[1][1]+(P[2][1]-P[1][1])*u];
+        ctx.beginPath();ctx.moveTo(l[0],l[1]);ctx.lineTo(r[0],r[1]);ctx.lineWidth=2*dpr;ctx.setLineDash([6*dpr,4*dpr]);ctx.strokeStyle='#ffd23f';ctx.stroke();ctx.setLineDash([])}
+      P.forEach(v=>{ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.arc(v[0],v[1],4*dpr,0,7);ctx.fill()});
+      const cx=(P[0][0]+P[1][0]+P[2][0]+P[3][0])/4,cy=(P[0][1]+P[1][1]+P[2][1]+P[3][1])/4;
+      tag(ci.n>1?`${i+1} · stoh ≈ ${ci.n} ks`:`${i+1} · ${ci.face}`,cx,cy,'#ffd23f');return;
+    }
     if(mode==='crates'){const ci=crateInfo(q);tag(ci.n>1?`${i+1} · stoh ≈ ${ci.n} ks`:`${i+1} · ${ci.face}`,x+w/2,y+12*dpr,'#ff5fa2');return}
     tag(String(i+1),x+w/2,y+12*dpr,'#ff5fa2');
     if(mm)tag(fmt(q.area*mm*mm/100,0)+' cm²',x+w/2,y+h/2,'#ff5fa2');
