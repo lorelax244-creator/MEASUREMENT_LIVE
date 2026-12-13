@@ -23,6 +23,13 @@ h1{margin:0;font-size:26px;line-height:1.05;font-weight:800}
 #start{width:100%;border:2px dashed var(--line);border-radius:14px;padding:28px 18px;text-align:center;color:var(--mut)}
 #start button{margin-top:12px}
 #loupe{position:absolute;top:8px;left:8px;width:140px;height:140px;border-radius:50%;border:3px solid var(--ink);box-shadow:0 4px 18px #0009;display:none;pointer-events:none;background:#000}
+#wrap:fullscreen{margin:0;width:100vw;height:100vh;background:#000;align-items:center}
+#wrap:fullscreen #cv{border-radius:0}
+#fsbar{position:absolute;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));display:none;justify-content:center;gap:10px;flex-wrap:wrap;padding:0 12px}
+#wrap:fullscreen #fsbar{display:flex}
+#fsbar button{background:#000b;border-color:#fff5;color:#fff;font-weight:800}
+#fsCount{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#000b;color:var(--col);font-weight:800;font-size:22px;padding:2px 14px;border-radius:99px;display:none;pointer-events:none}
+#wrap:fullscreen #fsCount.on{display:block}
 #badge{position:absolute;top:8px;right:8px;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:800;display:none;pointer-events:none}
 .bar{display:flex;flex-wrap:wrap;gap:8px;padding:6px 16px}
 .bar button{flex:1 1 auto}
@@ -57,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.2</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.3</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -70,10 +77,13 @@ ul.tips li{margin:4px 0}
   <canvas id="cv"></canvas>
   <canvas id="loupe" width="280" height="280"></canvas>
   <span id="badge"></span>
+  <span id="fsCount"></span>
+  <div id="fsbar"><button id="fsFreeze">Zmrazit</button><button id="fsMode">Režim: Kalibrace</button><button id="fsExit">✕ Zavřít</button></div>
 </div>
 
 <div class="bar">
   <button class="pri" id="bFreeze" disabled>Zmrazit obraz</button>
+  <button id="bFs" disabled>⛶ Celá obrazovka</button>
 </div>
 <div class="bar seg">
   <button id="mCal" aria-pressed="true">1 · Kalibrace</button>
@@ -161,6 +171,8 @@ function setMode(m){
   mode=m;
   $('#mCal').setAttribute('aria-pressed',m==='cal');$('#mMeas').setAttribute('aria-pressed',m==='meas');$('#mCols').setAttribute('aria-pressed',m==='cols');
   $('#colPanel').style.display=m==='cols'?'block':'none';
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sloupy'}[m];
+  $('#fsCount').classList.toggle('on',m==='cols');
   pillars=[];tracks=[];hasMask=false;
   pend=null;hint();list();
 }
@@ -173,7 +185,7 @@ function setColMode(c){
 
 function fit(){
   if(!W)return;
-  const w=$('#wrap').clientWidth,maxH=innerHeight*0.62;
+  const fs=!!document.fullscreenElement,w=fs?innerWidth:$('#wrap').clientWidth,maxH=fs?innerHeight:innerHeight*0.62;
   s=Math.min(w/W,maxH/H);dpr=devicePixelRatio||1;
   const cw=W*s,ch=H*s;
   cv.style.width=cw+'px';cv.style.height=ch+'px';
@@ -272,7 +284,9 @@ function detect(){
   det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,hits:1,miss:0})});
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
-  $('#count').innerHTML=pillars.length+' <small>'+(pillars.length===1?'sloup':pillars.length>=2&&pillars.length<=4?'sloupy':'sloupů')+'</small>';
+  const word=pillars.length===1?'sloup':pillars.length>=2&&pillars.length<=4?'sloupy':'sloupů';
+  $('#count').innerHTML=pillars.length+' <small>'+word+'</small>';
+  $('#fsCount').textContent=pillars.length+' '+word;
 }
 function pickColor(p){
   dx.drawImage(src(),0,0,DW,DH);
@@ -398,7 +412,15 @@ function badge(){
   b.textContent=frozen?'ZMRAZENO':'● ŽIVĚ';
   b.style.background=frozen?'#3fd0e0':'#e5383b';b.style.color=frozen?'#04262a':'#fff';
   $('#bFreeze').textContent=frozen?'Zpět na živý obraz':'Zmrazit obraz';
+  $('#fsFreeze').textContent=frozen?'Živě':'Zmrazit';
 }
+async function toggleFs(){
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await $('#wrap').requestFullscreen({navigationUI:'hide'})}catch(e){$('#hint').textContent='Celou obrazovku se nepodařilo zapnout.'}
+}
+$('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
+$('#fsFreeze').onclick=()=>$('#bFreeze').click();
+$('#fsMode').onclick=()=>{const o=['cal','meas','cols'];setMode(o[(o.indexOf(mode)+1)%3])};
+document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
   if(!frozen){still.width=W;still.height=H;sx.drawImage(video,0,0,W,H);frozen=true}
@@ -419,7 +441,7 @@ async function start(){
   track=stream.getVideoTracks()[0];
   video.srcObject=stream;await video.play();
   W=video.videoWidth;H=video.videoHeight;
-  $('#start').style.display='none';cv.style.display='block';$('#bFreeze').disabled=false;
+  $('#start').style.display='none';cv.style.display='block';$('#bFreeze').disabled=false;$('#bFs').disabled=false;
   running=true;fit();badge();hint();list();
   try{if(track.getCapabilities?.().torch)$('#torch').hidden=false}catch(e){}
   requestAnimationFrame(draw);
