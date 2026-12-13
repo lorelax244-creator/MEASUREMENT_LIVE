@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.7</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.8</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -90,6 +90,7 @@ ul.tips li{margin:4px 0}
   <button id="mMeas" class="m" aria-pressed="false">2 · Měření</button>
   <button id="mCols" class="c" aria-pressed="false">3 · Sedačky</button>
   <button id="mStairs" class="c" aria-pressed="false">4 · Schody</button>
+  <button id="mPoles" class="c" aria-pressed="false">5 · Sloupy</button>
 </div>
 <p id="hint"></p>
 
@@ -147,7 +148,8 @@ ul.tips li{margin:4px 0}
     <li>Když se dvě sedačky spojí do jedné, posuň toleranci doleva. Když sedačky nenajde celé, doprava.</li>
     <li>Schody snímej zepředu, zdola nebo shora po ose schodiště, s telefonem drženým rovně. Šikmý pohled z boku počet zkreslí.</li>
     <li>Když počítá víc schodů, než jich je (třeba vzorek dlažby), posuň citlivost doleva.</li>
-    <li>Kalibrační čára je vidět jen v režimu Kalibrace, ale platí ve všech režimech.</li>
+    <li>Kalibrační čára (tyrkysová) je vidět jen v režimu Kalibrace a měřicí čáry (žluté) jen v režimu Měření. Platí ale pořád.</li>
+    <li>Sloupy fotografuj zepředu, telefon drž svisle. Nejlépe se hledají na jednolitém pozadí (nebe, zeď).</li>
     <li>Vzdálenost od objektivu se počítá z velikosti reference. Napoprvé je to odhad podle typického objektivu. Pro přesnost dej referenci do známé vzdálenosti (třeba 50 cm podle metru), zkalibruj, ťukni na <b>Zpřesnit</b> a zadej ji. Telefon si to zapamatuje.</li>
     <li>Rozměry platí jen pro sedačky ve stejné vzdálenosti jako reference.</li>
   </ul>
@@ -180,6 +182,7 @@ function hint(){
   let h;
   if(!running)h='Začni tlačítkem <b>Spustit kameru</b>.';
   else if(mode==='cal')h=ref.length<2?`Ťukni na <b>${ref.length?'druhý':'první'}</b> konec reference (${fmt(refMM())} mm).`:'Reference je nastavená.';
+  else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
   else if(!mmPerPx())h='Nejdřív dokonči kalibraci.';
@@ -188,16 +191,16 @@ function hint(){
 }
 function setMode(m){
   mode=m;
-  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCols','cols'],['mStairs','stairs']])$('#'+id).setAttribute('aria-pressed',m===v);
-  const det=m==='cols'||m==='stairs';
+  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles']])$('#'+id).setAttribute('aria-pressed',m===v);
+  const det=m==='cols'||m==='stairs'||m==='poles';
   $('#colPanel').style.display=det?'block':'none';
   $('#cRow').style.display=m==='cols'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
   $('#sensLbl').textContent=m==='cols'?'Tolerance barvy':'Citlivost';
-  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody'}[m];
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy'}[m];
   $('#fsCount').classList.toggle('on',det);
   pillars=[];tracks=[];hasMask=false;steps=[];stepHist=[];
-  $('#count').innerHTML='0 <small>'+(m==='stairs'?'schodů':'sedaček')+'</small>';$('#fsCount').textContent='';
+  $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';
   pend=null;hint();list();
 }
 function setColMode(c){
@@ -311,7 +314,7 @@ function detect(){
     $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
     return;
   }
-  const r=detSeats(d);
+  const r=mode==='poles'?(hasMask=false,detAuto(d)):detSeats(d);
   const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
   /* vyhlazení mezi snímky: sedačka se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
@@ -324,7 +327,7 @@ function detect(){
   det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,hits:1,miss:0})});
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
-  const word=pillars.length===1?'sedačka':pillars.length>=2&&pillars.length<=4?'sedačky':'sedaček';
+  const n_=pillars.length,word=mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
   $('#count').innerHTML=pillars.length+' <small>'+word+'</small>';
   $('#fsCount').textContent=pillars.length+' '+word;
 }
@@ -340,6 +343,52 @@ function pickColor(p){
   hint();
 }
 
+/* ---------- hledání sloupů ---------- */
+function longestRun(ok,gap){
+  let best=[0,-1],st=-1,last=-1;
+  for(let i=0;i<ok.length;i++){
+    if(ok[i]){if(st<0)st=i;else if(i-last>gap+1)st=i;last=i;if(last-st>best[1]-best[0])best=[st,last]}
+  }
+  return best;
+}
+function detAuto(d){
+  const N=DW*DH,g=new Float32Array(N);
+  for(let i=0;i<N;i++)g[i]=0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2];
+  const T=34-sens()*2.6,col=new Float32Array(DW);
+  for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){
+    const i=y*DW+x,gx=Math.abs(g[i+1]-g[i-1]),gy=Math.abs(g[i+DW]-g[i-DW]);
+    if(gx>T&&gx>1.8*gy)col[x]++;
+  }
+  const sm=new Float32Array(DW);
+  for(let x=1;x<DW-1;x++)sm[x]=(col[x-1]+2*col[x]+col[x+1])/(4*DH);
+  const minC=0.30-sens()*0.02,edges=[];
+  for(let x=2;x<DW-2;x++)if(sm[x]>=minC&&sm[x]>=sm[x-1]&&sm[x]>sm[x+1])edges.push(x);
+  const D=22-sens()*1.3,gap=Math.max(3,Math.round(DH*0.05)),cands=[];
+  for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+    const a=edges[i],b=edges[j],w=b-a;
+    if(w<3)continue;if(w>DW*0.4)break;
+    const k=Math.max(2,Math.round(w/2)),ok=new Uint8Array(DH);let cs=0;
+    for(let y=0;y<DH;y++){
+      const r=y*DW;let sl=0,nl=0,sr=0,nr=0,si=0,ni=0;
+      for(let x=Math.max(0,a-1-k);x<a-1;x++){sl+=g[r+x];nl++}
+      for(let x=b+2;x<=Math.min(DW-1,b+1+k);x++){sr+=g[r+x];nr++}
+      if(!nl&&!nr)continue;
+      const side=nl&&nr?(sl/nl+sr/nr)/2:nl?sl/nl:sr/nr;
+      for(let x=a+1;x<b;x++){si+=g[r+x];ni++}
+      const mi=si/ni,sg=Math.sign(mi-side);
+      if(Math.abs(mi-side)<=D)continue;
+      let c=0;for(let x=a+1;x<b;x++)if((g[r+x]-side)*sg>D*0.5)c++;
+      if(c/ni>=0.75){ok[y]=1;cs+=Math.abs(mi-side)}
+    }
+    const [y1,y2]=longestRun(ok,gap),len=y2-y1+1;
+    if(len>=DH*0.25)cands.push({x1:a,x2:b,y1,y2:y2+1,px:w*len,sc:len*Math.sqrt(w)*(cs/Math.max(1,len))});
+  }
+  cands.sort((p,q)=>q.sc-p.sc);
+  const out=[];
+  for(const c of cands)if(!out.some(o=>c.x1<o.x2+1&&c.x2>o.x1-1))out.push(c);
+  out.sort((p,q)=>p.x1-q.x1);
+  return out;
+}
 /* ---------- počítání schodů ---------- */
 function detStairsE(d,SW,SH,S){
   const N=SW*SH,g=new Float32Array(N);
@@ -409,8 +458,8 @@ function draw(t){
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
   if(W){
     ctx.drawImage(src(),0,0,cv.width,cv.height);
-    if((mode==='cols'||mode==='stairs')&&t-lastDet>(frozen?400:130)){detect();lastDet=t;list()}
-    if(mode==='cols')drawPillars();
+    if((mode==='cols'||mode==='stairs'||mode==='poles')&&t-lastDet>(frozen?400:130)){detect();lastDet=t;list()}
+    if(mode==='cols'||mode==='poles')drawPillars();
     if(mode==='stairs')drawSteps();
     const k=mmPerPx();
     if(mode==='cal'){
@@ -418,8 +467,10 @@ function draw(t){
       ref.forEach(p=>dot(p,'#3fd0e0'));
     }
     distChip();
-    lines.forEach(([a,b])=>{seg(a,b,'#ffd23f',k?fmt(dist(a,b)*k)+' mm':'?');dot(a,'#ffd23f');dot(b,'#ffd23f')});
-    if(pend)dot(pend,'#ffd23f');
+    if(mode==='meas'){
+      lines.forEach(([a,b])=>{seg(a,b,'#ffd23f',k?fmt(dist(a,b)*k)+' mm':'?');dot(a,'#ffd23f');dot(b,'#ffd23f')});
+      if(pend)dot(pend,'#ffd23f');
+    }
     if(drag)loupe(drag);
   }
   requestAnimationFrame(draw);
@@ -442,12 +493,12 @@ function list(){
     $('#listTitle').textContent='Schody';
     const n=frozen?steps.length:stepCount();
     h=`<li><span class="v p">${n} <small>${n===1?'schod':n>=2&&n<=4?'schody':'schodů'} (počítáno zdola)</small></span></li>`;
-  }else if(mode==='cols'){
-    $('#listTitle').textContent='Sedačky';
+  }else if(mode==='cols'||mode==='poles'){
+    $('#listTitle').textContent=mode==='poles'?'Sloupy':'Sedačky';
     h=pillars.length?pillars.map((q,i)=>{
       const wmm=(q.x2-q.x1)*k,hmm=(q.y2-q.y1)*k,a=q.area*k*k/100;
       return `<li><span class="n">${i+1}.</span><span class="v p">${k?`š ${fmt(wmm,0)} × v ${fmt(hmm,0)} mm <small>· ${fmt(a,0)} cm²</small>`:'<small>bez kalibrace – jen počet</small>'}</span></li>`;
-    }).join(''):'<li style="color:var(--mut)">Žádná sedačka nenalezena.</li>';
+    }).join(''):(mode==='poles'?'<li style="color:var(--mut)">Žádný sloup nenalezen.</li>':'<li style="color:var(--mut)">Žádná sedačka nenalezena.</li>');
   }else{
     $('#listTitle').textContent='Naměřeno';
     h=lines.length?lines.map(([a,b],i)=>{
@@ -476,7 +527,7 @@ function toImg(e){
   return{x:Math.max(0,Math.min(W,(e.clientX-r.left)/s)),y:Math.max(0,Math.min(H,(e.clientY-r.top)/s))};
 }
 function hit(p){
-  const all=[...(mode==='cal'?ref:[]),...lines.flat(),...(pend?[pend]:[])],tol=24/s;
+  const all=[...(mode==='cal'?ref:[]),...(mode==='meas'?lines.flat():[]),...(pend?[pend]:[])],tol=24/s;
   let best=null,bd=tol;
   for(const q of all){const d=dist(p,q);if(d<bd){bd=d;best=q}}
   return best;
@@ -485,7 +536,7 @@ cv.addEventListener('pointerdown',e=>{
   if(!W)return;
   e.preventDefault();
   const p=toImg(e);
-  if(mode==='stairs')return;
+  if(mode==='stairs'||mode==='poles')return;
   if(mode==='cols'){pickColor(p);return}
   cv.setPointerCapture(e.pointerId);
   let h=hit(p);
@@ -515,7 +566,7 @@ async function toggleFs(){
 }
 $('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
 $('#fsFreeze').onclick=()=>$('#bFreeze').click();
-$('#fsMode').onclick=()=>{const o=['cal','meas','cols','stairs'];setMode(o[(o.indexOf(mode)+1)%4])};
+$('#fsMode').onclick=()=>{const o=['cal','meas','cols','stairs','poles'];setMode(o[(o.indexOf(mode)+1)%5])};
 document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
@@ -558,6 +609,7 @@ $('#mCal').onclick=()=>setMode('cal');
 $('#mMeas').onclick=()=>setMode('meas');
 $('#mCols').onclick=()=>setMode('cols');
 $('#mStairs').onclick=()=>setMode('stairs');
+$('#mPoles').onclick=()=>setMode('poles');
 $('#cAuto').onclick=()=>setColMode('auto');
 $('#cColor').onclick=()=>setColMode('color');
 $('#refSel').onchange=()=>{$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
