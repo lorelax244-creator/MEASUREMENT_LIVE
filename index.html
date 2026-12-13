@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.0</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.1</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -150,6 +150,7 @@ ul.tips li{margin:4px 0}
     <li>Když počítá víc schodů, než jich je (třeba vzorek dlažby), posuň citlivost doleva.</li>
     <li>Kalibrační čára (tyrkysová) je vidět jen v režimu Kalibrace a měřicí čáry (žluté) jen v režimu Měření. Platí ale pořád.</li>
     <li>Sloupy fotografuj zepředu, telefon drž svisle. Nejlépe se hledají na jednolitém pozadí (nebe, zeď).</li>
+    <li>Dvojitý sloup s mezerou uprostřed: posuň citlivost doprava a rozdělí se na dva. Doleva se spojí v jeden.</li>
     <li>Vzdálenost od objektivu se počítá z velikosti reference. Napoprvé je to odhad podle typického objektivu. Pro přesnost dej referenci do známé vzdálenosti (třeba 50 cm podle metru), zkalibruj, ťukni na <b>Zpřesnit</b> a zadej ji. Telefon si to zapamatuje.</li>
     <li>Rozměry platí jen pro sedačky ve stejné vzdálenosti jako reference.</li>
   </ul>
@@ -450,7 +451,24 @@ function detAuto(d){
   const out=[];
   for(const c of cands)if(!out.some(o=>c.x1<o.x2+1&&c.x2>o.x1-1))out.push(c);
   out.sort((p,q)=>p.x1-q.x1);
-  return out;
+  /* rozdělení dvojitých sloupů: uvnitř je mezera podobná pozadí */
+  const fin=[],gf=0.1+sens()*0.08;
+  for(const o of out){
+    const w=o.x2-o.x1,k=Math.max(2,Math.round(w/2)),cm=new Float32Array(w);let side=0,ns=0,all=0;
+    for(let y=o.y1;y<o.y2;y++){const r=y*DW;
+      for(let x=Math.max(0,o.x1-1-k);x<o.x1-1;x++){side+=g[r+x];ns++}
+      for(let x=o.x2+2;x<=Math.min(DW-1,o.x2+1+k);x++){side+=g[r+x];ns++}
+      for(let x=o.x1;x<o.x2;x++){cm[x-o.x1]+=g[r+x];all+=g[r+x]}}
+    const hh=o.y2-o.y1;if(!ns||w<6){fin.push(o);continue}
+    side/=ns;const bm=all/(w*hh),sg=Math.sign(bm-side),D2=Math.abs(bm-side);
+    const gap=[];for(let i=0;i<w;i++)gap.push((cm[i]/hh-side)*sg<D2*gf);
+    const cuts=[];let st=-1;
+    for(let i=1;i<w-1;i++){if(gap[i]&&st<0)st=i;if((!gap[i]||i===w-2)&&st>=0){const en=gap[i]?i+1:i;if(st>=2&&en<=w-2)cuts.push([st,en]);st=-1}}
+    if(!cuts.length){fin.push(o);continue}
+    let a0=0;for(const [s0,e0] of cuts){if(s0-a0>=2)fin.push({...o,x1:o.x1+a0,x2:o.x1+s0,px:(s0-a0)*hh});a0=e0}
+    if(w-a0>=2)fin.push({...o,x1:o.x1+a0,x2:o.x2,px:(w-a0)*hh});
+  }
+  return fin;
 }
 /* ---------- počítání schodů ---------- */
 function detStairsE(d,SW,SH,S){
