@@ -7,11 +7,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0f1a1f;--pan:#17262d;--line:#27404a;--ink:#eef4f2;--mut:#9fb5b8;--cal:#3fd0e0;--acc:#ffd23f}
+:root{color-scheme:dark;--bg:#0f1a1f;--pan:#17262d;--line:#27404a;--ink:#eef4f2;--mut:#9fb5b8;--cal:#3fd0e0;--acc:#ffd23f;--col:#ff5fa2}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
 button,select,input{font:inherit;color:inherit}
-button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 14px;cursor:pointer}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 12px;cursor:pointer}
 button:disabled{opacity:.4}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .pri{background:var(--acc);color:#1a1400;border-color:var(--acc);font-weight:800}
@@ -28,17 +28,26 @@ h1{margin:0;font-size:26px;line-height:1.05;font-weight:800}
 .bar button{flex:1 1 auto}
 label.f{display:flex;flex-direction:column;font-size:13px;color:var(--mut);flex:1 1 160px}
 select,input[type=number]{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 10px}
+input[type=range]{width:100%;min-height:36px;accent-color:var(--col)}
 #own{display:none}
 .seg button[aria-pressed=true]{border-color:var(--cal);color:var(--cal);font-weight:800}
 .seg button.m[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.seg button.c[aria-pressed=true]{border-color:var(--col);color:var(--col)}
 #torch[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 #hint{padding:4px 16px;color:var(--mut);font-size:15px;min-height:28px;margin:0}
 #hint b{color:var(--ink)}
+#colPanel{display:none;margin:4px 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--pan)}
+#colPanel .row{display:flex;gap:8px;flex-wrap:wrap}
+#colPanel .row button{flex:1 1 auto}
+#colPanel button[aria-pressed=true]{border-color:var(--col);color:var(--col);font-weight:800}
+#count{font-size:40px;font-weight:800;color:var(--col);line-height:1;margin:2px 0 8px}
+#count small{font-size:16px;color:var(--mut);font-weight:400}
 section{padding:6px 16px 28px}
 h2{font-size:20px;margin:12px 0 8px}
 #list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 #list li{display:flex;align-items:center;gap:10px;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px}
-#list .v{font-size:24px;font-weight:800;color:var(--acc);flex:1}
+#list .v{font-size:22px;font-weight:800;color:var(--acc);flex:1}
+#list .v.p{color:var(--col);font-size:18px}
 #list .n{color:var(--mut);font-size:13px;width:2.2em}
 #list small{color:var(--mut);font-size:15px;font-weight:400}
 ul.tips{padding-left:20px;color:var(--mut);margin:0}
@@ -48,7 +57,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.0</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.1</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -66,6 +75,24 @@ ul.tips li{margin:4px 0}
 <div class="bar">
   <button class="pri" id="bFreeze" disabled>Zmrazit obraz</button>
 </div>
+<div class="bar seg">
+  <button id="mCal" aria-pressed="true">1 · Kalibrace</button>
+  <button id="mMeas" class="m" aria-pressed="false">2 · Měření</button>
+  <button id="mCols" class="c" aria-pressed="false">3 · Sloupy</button>
+</div>
+<p id="hint"></p>
+
+<div id="colPanel">
+  <div id="count">0 <small>sloupů</small></div>
+  <div class="row">
+    <button id="cAuto" aria-pressed="true">Automaticky</button>
+    <button id="cColor" aria-pressed="false">Podle barvy</button>
+  </div>
+  <label class="f" style="margin-top:8px"><span id="sensLbl">Citlivost</span>
+    <input type="range" id="sens" min="1" max="10" value="5">
+  </label>
+</div>
+
 <div class="bar">
   <label class="f">Referenční předmět
     <select id="refSel">
@@ -75,6 +102,7 @@ ul.tips li{margin:4px 0}
       <option value="24.5">Mince 10 Kč – průměr (24,5 mm)</option>
       <option value="210">List A4 – kratší strana (210 mm)</option>
       <option value="297">List A4 – delší strana (297 mm)</option>
+      <option value="1000">Metr / svinovací metr (1 000 mm)</option>
       <option value="own">Vlastní rozměr…</option>
     </select>
   </label>
@@ -82,14 +110,9 @@ ul.tips li{margin:4px 0}
     <input type="number" id="ownMm" inputmode="decimal" min="0.1" step="0.1" value="100">
   </label>
 </div>
-<div class="bar seg">
-  <button id="mCal" aria-pressed="true">1 · Kalibrace</button>
-  <button id="mMeas" class="m" aria-pressed="false">2 · Měření</button>
-</div>
-<p id="hint"></p>
 
 <section>
-  <h2>Naměřeno</h2>
+  <h2 id="listTitle">Naměřeno</h2>
   <ul id="list"></ul>
   <div class="bar" style="padding:10px 0 0">
     <button id="bUndo">Zpět</button>
@@ -100,8 +123,9 @@ ul.tips li{margin:4px 0}
   <ul class="tips">
     <li>Body se drží na místě obrazovky. Na živém obraze proto drž telefon v klidu, nebo obraz zmraz.</li>
     <li>Když telefonem pohneš, přiblížíš ho nebo oddálíš, udělej novou kalibraci.</li>
-    <li>Měř kolmo shora, s referencí ve stejné rovině a blízko předmětu.</li>
-    <li>Měř uprostřed záběru, na okrajích objektiv zkresluje.</li>
+    <li>Sloupy fotografuj zepředu, telefon drž svisle a rovně. Nejlépe se hledají na jednolitém pozadí (nebe, zeď).</li>
+    <li>Když automatika sloupy nenajde, přepni na <b>Podle barvy</b> a ťukni na jeden sloup.</li>
+    <li>Rozměry sloupů platí jen pro sloupy ve stejné vzdálenosti jako reference.</li>
   </ul>
 </section>
 
@@ -111,24 +135,41 @@ const $=s=>document.querySelector(s);
 const cv=$('#cv'),ctx=cv.getContext('2d'),lp=$('#loupe'),lx=lp.getContext('2d');
 const video=document.createElement('video');video.playsInline=true;video.muted=true;
 const still=document.createElement('canvas'),sx=still.getContext('2d');
+const dc=document.createElement('canvas'),dx=dc.getContext('2d',{willReadFrequently:true});
+const mc=document.createElement('canvas'),mx=mc.getContext('2d');
 let stream=null,track=null,frozen=false,running=false,W=0,H=0;
 let mode='cal',ref=[],lines=[],pend=null,drag=null,s=1,dpr=1;
+let colMode='auto',sample=null,pillars=[],lastDet=0,DW=160,DH=90,hasMask=false;
 
 const refMM=()=>{const v=$('#refSel').value;return v==='own'?parseFloat($('#ownMm').value)||0:parseFloat(v)};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const mmPerPx=()=>ref.length===2&&dist(ref[0],ref[1])>0&&refMM()>0?refMM()/dist(ref[0],ref[1]):0;
 const fmt=(n,d=1)=>n.toLocaleString('cs-CZ',{minimumFractionDigits:d,maximumFractionDigits:d});
 const src=()=>frozen?still:video;
+const sens=()=>+$('#sens').value;
 
 function hint(){
   let h;
   if(!running)h='Začni tlačítkem <b>Spustit kameru</b>.';
   else if(mode==='cal')h=ref.length<2?`Ťukni na <b>${ref.length?'druhý':'první'}</b> konec reference (${fmt(refMM())} mm).`:'Reference je nastavená.';
+  else if(mode==='cols')h=colMode==='auto'?'Namiř na sloupy. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sloupy podle barvy. Ťuknutím vybereš jinou barvu.':'Ťukni na <b>jeden sloup</b>, podle jeho barvy najdu ostatní.');
   else if(!mmPerPx())h='Nejdřív dokonči kalibraci.';
   else h=pend?'Ťukni na <b>druhý</b> bod měření.':'Ťukni na <b>první</b> bod měření.';
   $('#hint').innerHTML=h;
 }
-function setMode(m){mode=m;$('#mCal').setAttribute('aria-pressed',m==='cal');$('#mMeas').setAttribute('aria-pressed',m==='meas');pend=null;hint();list()}
+function setMode(m){
+  mode=m;
+  $('#mCal').setAttribute('aria-pressed',m==='cal');$('#mMeas').setAttribute('aria-pressed',m==='meas');$('#mCols').setAttribute('aria-pressed',m==='cols');
+  $('#colPanel').style.display=m==='cols'?'block':'none';
+  if(m!=='cols'){pillars=[];hasMask=false}
+  pend=null;hint();list();
+}
+function setColMode(c){
+  colMode=c;$('#cAuto').setAttribute('aria-pressed',c==='auto');$('#cColor').setAttribute('aria-pressed',c==='color');
+  $('#sensLbl').textContent=c==='auto'?'Citlivost':'Tolerance barvy';
+  if(c==='auto'){sample=null;hasMask=false}
+  pillars=[];hint();
+}
 
 function fit(){
   if(!W)return;
@@ -137,20 +178,110 @@ function fit(){
   const cw=W*s,ch=H*s;
   cv.style.width=cw+'px';cv.style.height=ch+'px';
   cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);
+  DW=160;DH=Math.max(40,Math.round(H*DW/W));dc.width=mc.width=DW;dc.height=mc.height=DH;
 }
 
+/* ---------- hledání sloupů ---------- */
+function longestRun(ok,gap){
+  let best=[0,-1],st=-1,last=-1;
+  for(let i=0;i<ok.length;i++){
+    if(ok[i]){if(st<0)st=i;else if(i-last>gap+1)st=i;last=i;if(last-st>best[1]-best[0])best=[st,last]}
+  }
+  return best;
+}
+function detAuto(d){
+  const N=DW*DH,g=new Float32Array(N);
+  for(let i=0;i<N;i++)g[i]=0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2];
+  const T=34-sens()*2.6,col=new Float32Array(DW);
+  for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){
+    const i=y*DW+x,gx=Math.abs(g[i+1]-g[i-1]),gy=Math.abs(g[i+DW]-g[i-DW]);
+    if(gx>T&&gx>1.8*gy)col[x]++;
+  }
+  const sm=new Float32Array(DW);
+  for(let x=1;x<DW-1;x++)sm[x]=(col[x-1]+2*col[x]+col[x+1])/(4*DH);
+  const minC=0.30-sens()*0.02,edges=[];
+  for(let x=2;x<DW-2;x++)if(sm[x]>=minC&&sm[x]>=sm[x-1]&&sm[x]>sm[x+1])edges.push(x);
+  const out=[],D=22-sens()*1.3;
+  let i=0;
+  while(i<edges.length-1){
+    const a=edges[i],b=edges[i+1],w=b-a;
+    if(w>=3&&w<=DW*0.4){
+      const k=Math.max(2,Math.round(w/2)),ok=new Uint8Array(DH);
+      for(let y=0;y<DH;y++){
+        let si=0,ni=0,sl=0,nl=0,sr=0,nr=0;
+        for(let x=a+1;x<b;x++){si+=g[y*DW+x];ni++}
+        for(let x=Math.max(0,a-1-k);x<a-1;x++){sl+=g[y*DW+x];nl++}
+        for(let x=b+2;x<=Math.min(DW-1,b+1+k);x++){sr+=g[y*DW+x];nr++}
+        const mi=si/ni;let df=1e9;
+        if(nl)df=Math.min(df,Math.abs(mi-sl/nl));
+        if(nr)df=Math.min(df,Math.abs(mi-sr/nr));
+        ok[y]=df<1e9&&df>D;
+      }
+      const [y1,y2]=longestRun(ok,3);
+      if(y2-y1+1>=DH*0.25){out.push({x1:a,x2:b,y1,y2:y2+1,px:(b-a)*(y2+1-y1)});i+=2;continue}
+    }
+    i++;
+  }
+  hasMask=false;
+  return out;
+}
+function detColor(d){
+  if(!sample)return[];
+  const N=DW*DH,m=new Uint8Array(N),tol=18+sens()*9;
+  for(let i=0;i<N;i++){
+    const r=d[i*4]-sample.r,gg=d[i*4+1]-sample.g,b=d[i*4+2]-sample.b;
+    m[i]=r*r+gg*gg+b*b<tol*tol?1:0;
+  }
+  const cf=new Float32Array(DW);
+  for(let x=0;x<DW;x++){let c=0;for(let y=0;y<DH;y++)c+=m[y*DW+x];cf[x]=c/DH}
+  const runs=[];let st=-1;
+  for(let x=0;x<=DW;x++){
+    const on=x<DW&&cf[x]>0.15;
+    if(on&&st<0)st=x;
+    if(!on&&st>=0){if(x-st>=2)runs.push([st,x]);st=-1}
+  }
+  const out=[],img=mx.createImageData(DW,DH),p=img.data;
+  for(const [a,b] of runs){
+    const ok=new Uint8Array(DH);
+    for(let y=0;y<DH;y++){let c=0;for(let x=a;x<b;x++)c+=m[y*DW+x];ok[y]=c/(b-a)>0.4}
+    const [y1,y2]=longestRun(ok,3);
+    if(y2-y1+1<DH*0.15)continue;
+    let px=0;
+    for(let y=y1;y<=y2;y++)for(let x=a;x<b;x++)if(m[y*DW+x]){px++;const q=(y*DW+x)*4;p[q]=255;p[q+1]=95;p[q+2]=162;p[q+3]=120}
+    out.push({x1:a,x2:b,y1,y2:y2+1,px});
+  }
+  mx.putImageData(img,0,0);hasMask=true;
+  return out;
+}
+function detect(){
+  dx.drawImage(src(),0,0,DW,DH);
+  const d=dx.getImageData(0,0,DW,DH).data,f=W/DW,fy=H/DH;
+  const r=colMode==='auto'?detAuto(d):detColor(d);
+  pillars=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
+  $('#count').innerHTML=pillars.length+' <small>'+(pillars.length===1?'sloup':pillars.length>=2&&pillars.length<=4?'sloupy':'sloupů')+'</small>';
+}
+function pickColor(p){
+  dx.drawImage(src(),0,0,DW,DH);
+  const cx=Math.round(p.x/W*DW),cy=Math.round(p.y/H*DH);
+  const d=dx.getImageData(Math.max(0,cx-2),Math.max(0,cy-2),5,5).data;
+  let r=0,g=0,b=0,n=d.length/4;
+  for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}
+  sample={r:r/n,g:g/n,b:b/n};setColMode('color');sample={r:r/n,g:g/n,b:b/n};hint();
+}
+
+/* ---------- kreslení ---------- */
 function seg(a,b,col,label){
   const k=s*dpr;
   ctx.lineWidth=3*dpr;ctx.strokeStyle='#000a';
   ctx.beginPath();ctx.moveTo(a.x*k,a.y*k);ctx.lineTo(b.x*k,b.y*k);ctx.stroke();
   ctx.lineWidth=2*dpr;ctx.strokeStyle=col;ctx.stroke();
-  if(label){
-    const mx=(a.x+b.x)/2*k,my=(a.y+b.y)/2*k;
-    ctx.font=`800 ${15*dpr}px Overpass,sans-serif`;
-    const tw=ctx.measureText(label).width,p=6*dpr;
-    ctx.fillStyle='#000c';ctx.fillRect(mx-tw/2-p,my-14*dpr,tw+2*p,24*dpr);
-    ctx.fillStyle=col;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,mx,my-2*dpr);
-  }
+  if(label)tag(label,(a.x+b.x)/2*k,(a.y+b.y)/2*k,col);
+}
+function tag(label,x,y,col){
+  ctx.font=`800 ${14*dpr}px Overpass,sans-serif`;
+  const tw=ctx.measureText(label).width,p=5*dpr;
+  ctx.fillStyle='#000c';ctx.fillRect(x-tw/2-p,y-13*dpr,tw+2*p,22*dpr);
+  ctx.fillStyle=col;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,x,y-2*dpr);
 }
 function dot(p,col){
   const k=s*dpr,x=p.x*k,y=p.y*k,r=9*dpr;
@@ -158,11 +289,24 @@ function dot(p,col){
   ctx.strokeStyle=col;ctx.beginPath();ctx.arc(x,y,r-2*dpr,0,7);ctx.stroke();
   ctx.beginPath();ctx.moveTo(x-r-4*dpr,y);ctx.lineTo(x+r+4*dpr,y);ctx.moveTo(x,y-r-4*dpr);ctx.lineTo(x,y+r+4*dpr);ctx.stroke();
 }
-function draw(){
+function drawPillars(){
+  const k=s*dpr,mm=mmPerPx();
+  if(hasMask){ctx.imageSmoothingEnabled=true;ctx.drawImage(mc,0,0,cv.width,cv.height)}
+  pillars.forEach((q,i)=>{
+    const x=q.x1*k,y=q.y1*k,w=(q.x2-q.x1)*k,h=(q.y2-q.y1)*k;
+    if(!hasMask){ctx.fillStyle='rgba(255,95,162,.35)';ctx.fillRect(x,y,w,h)}
+    ctx.lineWidth=2*dpr;ctx.strokeStyle='#ff5fa2';ctx.strokeRect(x,y,w,h);
+    tag(String(i+1),x+w/2,y+12*dpr,'#ff5fa2');
+    if(mm)tag(fmt(q.area*mm*mm/100,0)+' cm²',x+w/2,y+h/2,'#ff5fa2');
+  });
+}
+function draw(t){
   if(!running)return;
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
   if(W){
     ctx.drawImage(src(),0,0,cv.width,cv.height);
+    if(mode==='cols'&&t-lastDet>(frozen?400:130)){detect();lastDet=t;list()}
+    if(mode==='cols')drawPillars();
     const k=mmPerPx();
     if(ref.length===2)seg(ref[0],ref[1],'#3fd0e0',fmt(refMM())+' mm');
     ref.forEach(p=>dot(p,'#3fd0e0'));
@@ -174,11 +318,20 @@ function draw(){
 }
 let lastList='';
 function list(){
-  const k=mmPerPx();
-  const h=lines.length?lines.map(([a,b],i)=>{
-    const mm=dist(a,b)*k;
-    return `<li><span class="n">${i+1}.</span><span class="v">${k?fmt(mm)+' mm':'?'} <small>${k?'= '+fmt(mm/10,2)+' cm':''}</small></span><button data-i="${i}" aria-label="Smazat měření ${i+1}">✕</button></li>`;
-  }).join(''):'<li style="color:var(--mut)">Zatím nic. Po kalibraci ťukni na dva body.</li>';
+  const k=mmPerPx();let h;
+  if(mode==='cols'){
+    $('#listTitle').textContent='Sloupy';
+    h=pillars.length?pillars.map((q,i)=>{
+      const wmm=(q.x2-q.x1)*k,hmm=(q.y2-q.y1)*k,a=q.area*k*k/100;
+      return `<li><span class="n">${i+1}.</span><span class="v p">${k?`š ${fmt(wmm,0)} × v ${fmt(hmm,0)} mm <small>· ${fmt(a,0)} cm²</small>`:'<small>bez kalibrace – jen počet</small>'}</span></li>`;
+    }).join(''):'<li style="color:var(--mut)">Žádný sloup nenalezen.</li>';
+  }else{
+    $('#listTitle').textContent='Naměřeno';
+    h=lines.length?lines.map(([a,b],i)=>{
+      const mm=dist(a,b)*k;
+      return `<li><span class="n">${i+1}.</span><span class="v">${k?fmt(mm)+' mm':'?'} <small>${k?'= '+fmt(mm/10,2)+' cm':''}</small></span><button data-i="${i}" aria-label="Smazat měření ${i+1}">✕</button></li>`;
+    }).join(''):'<li style="color:var(--mut)">Zatím nic. Po kalibraci ťukni na dva body.</li>';
+  }
   if(h!==lastList){$('#list').innerHTML=h;lastList=h}
 }
 function loupe(p){
@@ -194,6 +347,7 @@ function loupe(p){
   lx.beginPath();lx.moveTo(140,100);lx.lineTo(140,180);lx.moveTo(100,140);lx.lineTo(180,140);lx.stroke();
 }
 
+/* ---------- dotyk ---------- */
 function toImg(e){
   const r=cv.getBoundingClientRect();
   return{x:Math.max(0,Math.min(W,(e.clientX-r.left)/s)),y:Math.max(0,Math.min(H,(e.clientY-r.top)/s))};
@@ -206,8 +360,11 @@ function hit(p){
 }
 cv.addEventListener('pointerdown',e=>{
   if(!W)return;
-  e.preventDefault();cv.setPointerCapture(e.pointerId);
-  const p=toImg(e);let h=hit(p);
+  e.preventDefault();
+  const p=toImg(e);
+  if(mode==='cols'){pickColor(p);return}
+  cv.setPointerCapture(e.pointerId);
+  let h=hit(p);
   if(!h){
     if(mode==='cal'){if(ref.length>=2)ref=[];ref.push(p);h=p}
     else{
@@ -238,12 +395,12 @@ $('#bFreeze').onclick=()=>{
 async function start(){
   $('#err').textContent='';
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
-    $('#err').textContent='Kamera funguje jen na adrese https://. Otevři stránku přes GitHub Pages v Chromu.';return;
+    $('#err').textContent='Kamera tady nejde spustit. Otevři stránku v Chromu na adrese https://lorelax244-creator.github.io/MEASUREMENT_LIVE/';return;
   }
   try{
     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
   }catch(e){
-    $('#err').textContent=e.name==='NotAllowedError'?'Přístup ke kameře byl zamítnut. Povol ho v nastavení stránky (ikona vlevo od adresy).':'Kameru se nepodařilo spustit: '+e.name;return;
+    $('#err').textContent=e.name==='NotAllowedError'?'Přístup ke kameře byl zamítnut. V Chromu ťukni na ikonu vlevo od adresy → Oprávnění → Kamera → Povolit. V náhledu uvnitř jiné aplikace kamera nejde, otevři stránku přímo v Chromu.':'Kameru se nepodařilo spustit: '+e.name;return;
   }
   track=stream.getVideoTracks()[0];
   video.srcObject=stream;await video.play();
@@ -260,6 +417,9 @@ $('#torch').onclick=async()=>{
 };
 $('#mCal').onclick=()=>setMode('cal');
 $('#mMeas').onclick=()=>setMode('meas');
+$('#mCols').onclick=()=>setMode('cols');
+$('#cAuto').onclick=()=>setColMode('auto');
+$('#cColor').onclick=()=>setColMode('color');
 $('#refSel').onchange=()=>{$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
 $('#ownMm').oninput=()=>{list();hint()};
 $('#list').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){lines.splice(+b.dataset.i,1);list()}};
