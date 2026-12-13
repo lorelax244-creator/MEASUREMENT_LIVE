@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.5</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.6</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -151,6 +151,7 @@ const video=document.createElement('video');video.playsInline=true;video.muted=t
 const still=document.createElement('canvas'),sx=still.getContext('2d');
 const dc=document.createElement('canvas'),dx=dc.getContext('2d',{willReadFrequently:true});
 const mc=document.createElement('canvas'),mx=mc.getContext('2d');
+const sc=document.createElement('canvas'),sx2=sc.getContext('2d',{willReadFrequently:true});
 let stream=null,track=null,frozen=false,running=false,W=0,H=0;
 let mode='cal',ref=[],lines=[],pend=null,drag=null,s=1,dpr=1;
 let colMode='auto',sample=null,pillars=[],tracks=[],lastDet=0,DW=160,DH=90,hasMask=false;
@@ -288,7 +289,9 @@ function detect(){
   dx.drawImage(src(),0,0,DW,DH);
   const d=dx.getImageData(0,0,DW,DH).data,f=W/DW,fy=H/DH;
   if(mode==='stairs'){
-    steps=detStairs(d).map(q=>({y:q.y*fy,x1:q.x1*f,x2:q.x2*f}));
+    const SH=Math.min(960,Math.max(240,H));sc.width=120;sc.height=SH;sx2.drawImage(src(),0,0,120,SH);
+    const sd=sx2.getImageData(0,0,120,SH).data,r=detStairsE(sd,120,SH,sens());
+    steps=r.lines.map(y=>({y:y*H/SH,x1:W*0.1,x2:W*0.9}));
     stepHist.push(steps.length);if(stepHist.length>7)stepHist.shift();
     const n=frozen?steps.length:stepCount(),w=n===1?'schod':n>=2&&n<=4?'schody':'schodů';
     $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
@@ -324,31 +327,26 @@ function pickColor(p){
 }
 
 /* ---------- počítání schodů ---------- */
-function detStairs(d){
-  const N=DW*DH,g=new Float32Array(N);
+function detStairsE(d,SW,SH,S){
+  const N=SW*SH,g=new Float32Array(N);
   for(let i=0;i<N;i++)g[i]=0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2];
-  const T=30-sens()*2.4,pos=new Float32Array(DH),neg=new Float32Array(DH),E=new Int8Array(N);
-  for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){
-    const i=y*DW+x,gx=g[i+1]-g[i-1],gy=g[i+DW]-g[i-DW];
-    if(Math.abs(gy)>T&&Math.abs(gy)>1.3*Math.abs(gx)){if(gy>0){pos[y]++;E[i]=1}else{neg[y]++;E[i]=-1}}
-  }
-  const thr=0.36-sens()*0.025,sp=Math.max(3,Math.round(DH*0.02));
-  const peaks=(a)=>{
-    const s=new Float32Array(DH);
-    for(let y=1;y<DH-1;y++)s[y]=(a[y-1]+2*a[y]+a[y+1])/(4*DW);
-    const c=[];
-    for(let y=2;y<DH-2;y++)if(s[y]>=thr&&s[y]>=s[y-1]&&s[y]>s[y+1])c.push([y,s[y]]);
-    c.sort((p,q)=>q[1]-p[1]);
-    const k=[];for(const [y] of c)if(!k.some(z=>Math.abs(z-y)<sp))k.push(y);
-    return k.sort((p,q)=>p-q);
-  };
-  const P=peaks(pos),Q=peaks(neg),use=P.length>=Q.length?P:Q,pol=use===P?1:-1;
-  return use.map(y=>{
-    const xs=[];
-    for(let yy=Math.max(1,y-1);yy<=Math.min(DH-2,y+1);yy++)for(let x=1;x<DW-1;x++)if(E[yy*DW+x]===pol)xs.push(x);
-    xs.sort((p,q)=>p-q);
-    return{y,x1:xs[Math.floor(xs.length*0.05)]||0,x2:xs[Math.floor(xs.length*0.95)]||DW};
-  });
+  const a=Math.round(SW*0.1),b=Math.round(SW*0.9),e=new Float32Array(SH);
+  const col=new Float32Array(b-a);for(let y=1;y<SH-1;y++){for(let x=a;x<b;x++){const i=y*SW+x,gy=g[i+SW]-g[i-SW],gx=(g[i+1]-g[i-1])*0.5;col[x-a]=Math.abs(gy)>Math.abs(gx)?gy:0}const srt=[...col].sort((p,q)=>p-q),n=srt.length;e[y]=(srt[Math.floor(n*0.3)]+srt[Math.floor(n*0.5)]+srt[Math.floor(n*0.7)])/3}
+  // signed: použij silnější polaritu
+  const pk=sg=>{const v=new Float32Array(SH);for(let y=1;y<SH-1;y++)v[y]=Math.max(0,sg*(e[y-1]+2*e[y]+e[y+1])/4);
+    const c=[],Wl=Math.round(SH*0.06),fr=0.32-S*0.025;
+    for(let y=2;y<SH-2;y++){let lm=0;for(let k=Math.max(0,y-Wl);k<=Math.min(SH-1,y+Wl);k++)if(v[k]>lm)lm=v[k];if(v[y]>lm*fr&&v[y]>1.5&&v[y]>=v[y-1]&&v[y]>v[y+1]&&v[y]>=v[y-2]&&v[y]>v[y+2])c.push([y,v[y]])}return c};
+  const P=pk(1),Q=pk(-1);let c=(P.reduce((s,q)=>s+q[1],0)>=Q.reduce((s,q)=>s+q[1],0))?P:Q;
+  // sloučení dvojitých hran: mezera výrazně kratší než sousední
+  let changed=true;
+  while(changed&&c.length>3){changed=false;
+    for(let i=1;i<c.length-2;i++){const g0=c[i][0]-c[i-1][0],g1=c[i+1][0]-c[i][0],g2=c[i+2][0]-c[i+1][0];
+      if(g1<0.7*Math.min(g0,g2)){c.splice(c[i][1]>=c[i+1][1]?i+1:i,1);changed=true;break}}}
+  // nejdelší řada s plynule se měnícími rozestupy
+  const ys=c.map(q=>q[0]);let best=[0,0],st=0;
+  for(let i=2;i<ys.length;i++){const r=(ys[i]-ys[i-1])/(ys[i-1]-ys[i-2]);if(r<0.6||r>1.65)st=i-1;if(i-st>best[1]-best[0])best=[st,i]}
+  const lines=ys.length>=2?ys.slice(best[0],best[1]+1):ys;
+  return{count:lines.length,lines};
 }
 let steps=[],stepHist=[];
 function stepCount(){const a=[...stepHist].sort((p,q)=>p-q);return a.length?a[a.length>>1]:0}
