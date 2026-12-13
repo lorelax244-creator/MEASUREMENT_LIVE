@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.9</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.0</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -302,21 +302,17 @@ function detSeats(d){
   mx.putImageData(img,0,0);
   return out.sort((a,b)=>a.x1-b.x1);
 }
-function detect(){
-  dx.drawImage(src(),0,0,DW,DH);
-  const d=dx.getImageData(0,0,DW,DH).data,f=W/DW,fy=H/DH;
-  if(mode==='stairs'){
-    const SH=Math.min(960,Math.max(240,H));sc.width=120;sc.height=SH;sx2.drawImage(src(),0,0,120,SH);
-    const sd=sx2.getImageData(0,0,120,SH).data,r=detStairsE(sd,120,SH,sens());
-    steps=r.lines.map(y=>({y:y*H/SH,x1:W*0.1,x2:W*0.9}));
-    stepHist.push(steps.length);if(stepHist.length>7)stepHist.shift();
-    const n=frozen?steps.length:stepCount(),w=n===1?'schod':n>=2&&n<=4?'schody':'schodů';
-    $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
-    return;
-  }
-  const r=mode==='poles'?(hasMask=false,detAuto(d)):detSeats(d);
+/* ---------- výsledky hledání (společné pro vlákno i hlavní běh) ---------- */
+function applyStairs(lines,SH){
+  steps=lines.map(y=>({y:y*H/SH,x1:W*0.1,x2:W*0.9}));
+  stepHist.push(steps.length);if(stepHist.length>7)stepHist.shift();
+  const n=frozen?steps.length:stepCount(),w=n===1?'schod':n>=2&&n<=4?'schody':'schodů';
+  $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
+}
+function applyShapes(r,dw,dh){
+  const f=W/dw,fy=H/dh;
   const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
-  /* vyhlazení mezi snímky: sedačka se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
+  /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
@@ -328,8 +324,75 @@ function detect(){
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
   const n_=pillars.length,word=mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
-  $('#count').innerHTML=pillars.length+' <small>'+word+'</small>';
-  $('#fsCount').textContent=pillars.length+' '+word;
+  $('#count').innerHTML=n_+' <small>'+word+'</small>';
+  $('#fsCount').textContent=n_+' '+word;
+}
+const stairsH=()=>Math.min(960,Math.max(240,H));
+
+/* ---------- hledání v samostatném vlákně (Web Worker) ---------- */
+let worker=null,busy=false,reqMode='';
+function makeWorker(){
+  try{
+    if(!window.Worker||!window.OffscreenCanvas||!window.createImageBitmap)return null;
+    const code=`
+let DW=160,DH=90,colMode='auto',sample=null,S=5,swOut=null,lastMask=null,hasMask=false;
+const sens=()=>S;
+function swatch(tg){swOut=tg}
+const mx={createImageData:(w,h)=>new ImageData(w,h),putImageData:(img)=>{lastMask=img}};
+${longestRun}
+${detAuto}
+${hsv}
+const hd=${hd};
+${buildMask}
+${detSeats}
+${detStairsE}
+onmessage=e=>{
+  const m=e.data;DW=m.DW;DH=m.DH;colMode=m.colMode;sample=m.sample;S=m.sens;swOut=null;lastMask=null;
+  const w=m.mode==='stairs'?120:DW,h=m.mode==='stairs'?m.SH:DH;
+  const oc=new OffscreenCanvas(w,h),c=oc.getContext('2d',{willReadFrequently:true});
+  c.drawImage(m.bmp,0,0,w,h);m.bmp.close();
+  const d=c.getImageData(0,0,w,h).data,res={mode:m.mode,DW,DH,SH:m.SH};
+  if(m.mode==='stairs')res.lines=detStairsE(d,120,m.SH,S).lines;
+  else if(m.mode==='poles')res.list=detAuto(d);
+  else{res.list=detSeats(d);res.sw=swOut;res.mask=lastMask}
+  postMessage(res,res.mask?[res.mask.data.buffer]:[]);
+};`;
+    const w=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+    w.onmessage=e=>{
+      busy=false;const r=e.data;
+      if(r.mode!==mode||r.mode!==reqMode)return;
+      if(r.mode==='stairs')applyStairs(r.lines,r.SH);
+      else{
+        if(r.mode==='cols'){swatch(r.sw);if(r.mask){mx.putImageData(r.mask,0,0);hasMask=true}}
+        else hasMask=false;
+        applyShapes(r.list,r.DW,r.DH);
+      }
+      list();
+    };
+    w.onerror=()=>{worker=null;busy=false};
+    return w;
+  }catch(e){return null}
+}
+async function detect(){
+  if(worker){
+    if(busy)return;
+    busy=true;reqMode=mode;
+    try{
+      const SH=stairsH(),w=mode==='stairs'?120:DW,h=mode==='stairs'?SH:DH;
+      const bmp=await createImageBitmap(src(),{resizeWidth:w,resizeHeight:h,resizeQuality:'low'});
+      worker.postMessage({mode,DW,DH,SH,colMode,sample,sens:sens(),bmp},[bmp]);
+    }catch(e){busy=false;worker=null}
+    return;
+  }
+  /* záloha bez vlákna */
+  if(mode==='stairs'){
+    const SH=stairsH();sc.width=120;sc.height=SH;sx2.drawImage(src(),0,0,120,SH);
+    applyStairs(detStairsE(sx2.getImageData(0,0,120,SH).data,120,SH,sens()).lines,SH);return;
+  }
+  dx.drawImage(src(),0,0,DW,DH);
+  const d=dx.getImageData(0,0,DW,DH).data;
+  const r=mode==='poles'?(hasMask=false,detAuto(d)):detSeats(d);
+  applyShapes(r,DW,DH);
 }
 function pickColor(p){
   dx.drawImage(src(),0,0,DW,DH);
@@ -458,7 +521,7 @@ function draw(t){
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
   if(W){
     ctx.drawImage(src(),0,0,cv.width,cv.height);
-    if((mode==='cols'||mode==='stairs'||mode==='poles')&&t-lastDet>(frozen?400:130)){detect();lastDet=t;list()}
+    if((mode==='cols'||mode==='stairs'||mode==='poles')&&t-lastDet>(frozen?400:(worker?60:130))){lastDet=t;detect();if(!worker)list()}
     if(mode==='cols'||mode==='poles')drawPillars();
     if(mode==='stairs')drawSteps();
     const k=mmPerPx();
@@ -590,6 +653,7 @@ async function start(){
   W=video.videoWidth;H=video.videoHeight;
   $('#start').style.display='none';cv.style.display='block';$('#bFreeze').disabled=false;$('#bFs').disabled=false;
   running=true;fit();badge();hint();list();
+  worker=makeWorker();
   try{if(track.getCapabilities?.().torch)$('#torch').hidden=false}catch(e){}
   requestAnimationFrame(draw);
 }
