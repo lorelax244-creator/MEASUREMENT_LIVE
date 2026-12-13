@@ -57,7 +57,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.1</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.2</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -139,7 +139,7 @@ const dc=document.createElement('canvas'),dx=dc.getContext('2d',{willReadFrequen
 const mc=document.createElement('canvas'),mx=mc.getContext('2d');
 let stream=null,track=null,frozen=false,running=false,W=0,H=0;
 let mode='cal',ref=[],lines=[],pend=null,drag=null,s=1,dpr=1;
-let colMode='auto',sample=null,pillars=[],lastDet=0,DW=160,DH=90,hasMask=false;
+let colMode='auto',sample=null,pillars=[],tracks=[],lastDet=0,DW=160,DH=90,hasMask=false;
 
 const refMM=()=>{const v=$('#refSel').value;return v==='own'?parseFloat($('#ownMm').value)||0:parseFloat(v)};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -161,14 +161,14 @@ function setMode(m){
   mode=m;
   $('#mCal').setAttribute('aria-pressed',m==='cal');$('#mMeas').setAttribute('aria-pressed',m==='meas');$('#mCols').setAttribute('aria-pressed',m==='cols');
   $('#colPanel').style.display=m==='cols'?'block':'none';
-  if(m!=='cols'){pillars=[];hasMask=false}
+  pillars=[];tracks=[];hasMask=false;
   pend=null;hint();list();
 }
 function setColMode(c){
   colMode=c;$('#cAuto').setAttribute('aria-pressed',c==='auto');$('#cColor').setAttribute('aria-pressed',c==='color');
   $('#sensLbl').textContent=c==='auto'?'Citlivost':'Tolerance barvy';
   if(c==='auto'){sample=null;hasMask=false}
-  pillars=[];hint();
+  pillars=[];tracks=[];hint();
 }
 
 function fit(){
@@ -201,27 +201,30 @@ function detAuto(d){
   for(let x=1;x<DW-1;x++)sm[x]=(col[x-1]+2*col[x]+col[x+1])/(4*DH);
   const minC=0.30-sens()*0.02,edges=[];
   for(let x=2;x<DW-2;x++)if(sm[x]>=minC&&sm[x]>=sm[x-1]&&sm[x]>sm[x+1])edges.push(x);
-  const out=[],D=22-sens()*1.3;
-  let i=0;
-  while(i<edges.length-1){
-    const a=edges[i],b=edges[i+1],w=b-a;
-    if(w>=3&&w<=DW*0.4){
-      const k=Math.max(2,Math.round(w/2)),ok=new Uint8Array(DH);
-      for(let y=0;y<DH;y++){
-        let si=0,ni=0,sl=0,nl=0,sr=0,nr=0;
-        for(let x=a+1;x<b;x++){si+=g[y*DW+x];ni++}
-        for(let x=Math.max(0,a-1-k);x<a-1;x++){sl+=g[y*DW+x];nl++}
-        for(let x=b+2;x<=Math.min(DW-1,b+1+k);x++){sr+=g[y*DW+x];nr++}
-        const mi=si/ni;let df=1e9;
-        if(nl)df=Math.min(df,Math.abs(mi-sl/nl));
-        if(nr)df=Math.min(df,Math.abs(mi-sr/nr));
-        ok[y]=df<1e9&&df>D;
-      }
-      const [y1,y2]=longestRun(ok,3);
-      if(y2-y1+1>=DH*0.25){out.push({x1:a,x2:b,y1,y2:y2+1,px:(b-a)*(y2+1-y1)});i+=2;continue}
+  const D=22-sens()*1.3,gap=Math.max(3,Math.round(DH*0.05)),cands=[];
+  for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+    const a=edges[i],b=edges[j],w=b-a;
+    if(w<3)continue;if(w>DW*0.4)break;
+    const k=Math.max(2,Math.round(w/2)),ok=new Uint8Array(DH);let cs=0;
+    for(let y=0;y<DH;y++){
+      const r=y*DW;let sl=0,nl=0,sr=0,nr=0,si=0,ni=0;
+      for(let x=Math.max(0,a-1-k);x<a-1;x++){sl+=g[r+x];nl++}
+      for(let x=b+2;x<=Math.min(DW-1,b+1+k);x++){sr+=g[r+x];nr++}
+      if(!nl&&!nr)continue;
+      const side=nl&&nr?(sl/nl+sr/nr)/2:nl?sl/nl:sr/nr;
+      for(let x=a+1;x<b;x++){si+=g[r+x];ni++}
+      const mi=si/ni,sg=Math.sign(mi-side);
+      if(Math.abs(mi-side)<=D)continue;
+      let c=0;for(let x=a+1;x<b;x++)if((g[r+x]-side)*sg>D*0.5)c++;
+      if(c/ni>=0.75){ok[y]=1;cs+=Math.abs(mi-side)}
     }
-    i++;
+    const [y1,y2]=longestRun(ok,gap),len=y2-y1+1;
+    if(len>=DH*0.25)cands.push({x1:a,x2:b,y1,y2:y2+1,px:w*len,sc:len*Math.sqrt(w)*(cs/Math.max(1,len))});
   }
+  cands.sort((p,q)=>q.sc-p.sc);
+  const out=[];
+  for(const c of cands)if(!out.some(o=>c.x1<o.x2+1&&c.x2>o.x1-1))out.push(c);
+  out.sort((p,q)=>p.x1-q.x1);
   hasMask=false;
   return out;
 }
@@ -257,7 +260,18 @@ function detect(){
   dx.drawImage(src(),0,0,DW,DH);
   const d=dx.getImageData(0,0,DW,DH).data,f=W/DW,fy=H/DH;
   const r=colMode==='auto'?detAuto(d):detColor(d);
-  pillars=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
+  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
+  /* vyhlazení mezi snímky: sloup se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
+  const used=new Set();
+  for(const t of tracks){
+    let best=-1,bd=1e9;
+    det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&dc<bd){bd=dc;best=i}});
+    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;t.hits++;t.miss=0}
+    else t.miss++;
+  }
+  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,hits:1,miss:0})});
+  tracks=tracks.filter(t=>t.miss<=3);
+  pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
   $('#count').innerHTML=pillars.length+' <small>'+(pillars.length===1?'sloup':pillars.length>=2&&pillars.length<=4?'sloupy':'sloupů')+'</small>';
 }
 function pickColor(p){
