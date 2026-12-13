@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.1</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.2</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -88,9 +88,10 @@ ul.tips li{margin:4px 0}
 <div class="bar seg">
   <button id="mCal" aria-pressed="true">1 · Kalibrace</button>
   <button id="mMeas" class="m" aria-pressed="false">2 · Měření</button>
-  <button id="mCols" class="c" aria-pressed="false">3 · Sedačky</button>
-  <button id="mStairs" class="c" aria-pressed="false">4 · Schody</button>
-  <button id="mPoles" class="c" aria-pressed="false">5 · Sloupy</button>
+  <button id="mCrates" class="c" aria-pressed="false">3 · Přepravky E2</button>
+  <button id="mCols" class="c" aria-pressed="false">4 · Sedačky</button>
+  <button id="mStairs" class="c" aria-pressed="false">5 · Schody</button>
+  <button id="mPoles" class="c" aria-pressed="false">6 · Sloupy</button>
 </div>
 <p id="hint"></p>
 
@@ -103,11 +104,15 @@ ul.tips li{margin:4px 0}
   <label class="f" style="margin-top:8px"><span id="sensLbl">Tolerance barvy</span> <span id="sw" style="display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--line);vertical-align:middle"></span>
     <input type="range" id="sens" min="1" max="10" value="5">
   </label>
+  <button id="bCrateCal" style="display:none;width:100%;margin-top:8px">Kalibrovat podle přepravky</button>
 </div>
 
 <div class="bar">
   <label class="f">Referenční předmět
     <select id="refSel">
+      <option value="600">Přepravka E2 – delší strana (600 mm)</option>
+      <option value="400">Přepravka E2 – kratší strana (400 mm)</option>
+      <option value="200">Přepravka E2 – výška (200 mm)</option>
       <option value="85.6">Platební karta – delší strana (85,6 mm)</option>
       <option value="53.98">Platební karta – kratší strana (54 mm)</option>
       <option value="20">Mince 1 Kč – průměr (20 mm)</option>
@@ -148,6 +153,7 @@ ul.tips li{margin:4px 0}
     <li>Když se dvě sedačky spojí do jedné, posuň toleranci doleva. Když sedačky nenajde celé, doprava.</li>
     <li>Schody snímej zepředu, zdola nebo shora po ose schodiště, s telefonem drženým rovně. Šikmý pohled z boku počet zkreslí.</li>
     <li>Když počítá víc schodů, než jich je (třeba vzorek dlažby), posuň citlivost doleva.</li>
+    <li>Přepravky E2: aplikace pozná, jestli přepravku vidí z delšího boku, z kratšího boku nebo shora, a u každé odhadne vzdálenost od objektivu. U vysokého stohu odhaduje počet kusů z poměru stran, předpokládá pohled z delšího boku.</li>
     <li>Kalibrační čára (tyrkysová) je vidět jen v režimu Kalibrace a měřicí čáry (žluté) jen v režimu Měření. Platí ale pořád.</li>
     <li>Sloupy fotografuj zepředu, telefon drž svisle. Nejlépe se hledají na jednolitém pozadí (nebe, zeď).</li>
     <li>Dvojitý sloup s mezerou uprostřed: posuň citlivost doprava a rozdělí se na dva. Doleva se spojí v jeden.</li>
@@ -183,6 +189,7 @@ function hint(){
   let h;
   if(!running)h='Začni tlačítkem <b>Spustit kameru</b>.';
   else if(mode==='cal')h=ref.length<2?`Ťukni na <b>${ref.length?'druhý':'první'}</b> konec reference (${fmt(refMM())} mm).`:'Reference je nastavená.';
+  else if(mode==='crates')h='Namiř na červené přepravky E2. Počítám je automaticky a u každé poznám, z které strany ji vidím. Kalibrace není potřeba.';
   else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
@@ -192,16 +199,17 @@ function hint(){
 }
 function setMode(m){
   mode=m;
-  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles']])$('#'+id).setAttribute('aria-pressed',m===v);
-  const det=m==='cols'||m==='stairs'||m==='poles';
+  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles']])$('#'+id).setAttribute('aria-pressed',m===v);
+  const det=m==='cols'||m==='stairs'||m==='poles'||m==='crates';
   $('#colPanel').style.display=det?'block':'none';
   $('#cRow').style.display=m==='cols'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
-  $('#sensLbl').textContent=m==='cols'?'Tolerance barvy':'Citlivost';
-  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy'}[m];
+  $('#sensLbl').textContent=m==='cols'||m==='crates'?'Tolerance barvy':'Citlivost';
+  $('#bCrateCal').style.display=m==='crates'?'block':'none';
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky'}[m];
   $('#fsCount').classList.toggle('on',det);
   pillars=[];tracks=[];hasMask=false;steps=[];stepHist=[];
-  $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';
+  $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů',crates:'přepravek'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';
   pend=null;hint();list();
 }
 function setColMode(c){
@@ -310,7 +318,26 @@ function applyStairs(lines,SH){
   const n=frozen?steps.length:stepCount(),w=n===1?'schod':n>=2&&n<=4?'schody':'schodů';
   $('#count').innerHTML=n+' <small>'+w+'</small>';$('#fsCount').textContent=n+' '+w;
 }
+function mergeCrates(r){
+  let a=r.map(q=>({...q})),ch=true;
+  while(ch){ch=false;
+    outer:for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){
+      const p=a[i],q=a[j],ox=Math.min(p.x2,q.x2)-Math.max(p.x1,q.x1),mw=Math.min(p.x2-p.x1,q.x2-q.x1);
+      const gy=Math.max(p.y1,q.y1)-Math.min(p.y2,q.y2);
+      if(ox>=0.6*mw&&gy<=3){a[i]={x1:Math.min(p.x1,q.x1),x2:Math.max(p.x2,q.x2),y1:Math.min(p.y1,q.y1),y2:Math.max(p.y2,q.y2),px:p.px+q.px};a.splice(j,1);ch=true;break outer}
+    }}
+  return a;
+}
+function crateInfo(q){
+  const w=q.x2-q.x1,h=q.y2-q.y1,a=w/Math.max(1,h);
+  if(a>=2.5)return{n:1,face:'delší bok',ref:600,dims:'600 × 200'};
+  if(a>=1.75)return{n:1,face:'kratší bok',ref:400,dims:'400 × 200'};
+  if(a>=1.2)return{n:1,face:'shora',ref:600,dims:'600 × 400'};
+  return{n:Math.max(2,Math.round(3*h/w)),face:'stoh',ref:600,dims:''};
+}
+const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
 function applyShapes(r,dw,dh){
+  if(mode==='crates')r=mergeCrates(r);
   const f=W/dw,fy=H/dh;
   const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy}));
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
@@ -324,7 +351,7 @@ function applyShapes(r,dw,dh){
   det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,hits:1,miss:0})});
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
-  const n_=pillars.length,word=mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
+  const n_=mode==='crates'?crateTotal():pillars.length,word=mode==='crates'?(n_===1?'přepravka':n_>=2&&n_<=4?'přepravky':'přepravek'):mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
   $('#count').innerHTML=n_+' <small>'+word+'</small>';
   $('#fsCount').textContent=n_+' '+word;
 }
@@ -355,6 +382,7 @@ onmessage=e=>{
   const d=c.getImageData(0,0,w,h).data,res={mode:m.mode,DW,DH,SH:m.SH};
   if(m.mode==='stairs')res.lines=detStairsE(d,120,m.SH,S).lines;
   else if(m.mode==='poles')res.list=detAuto(d);
+  else if(m.mode==='crates'){colMode='color';sample={hue:true,h:0,s:0.75};res.list=detSeats(d);res.mask=lastMask}
   else{res.list=detSeats(d);res.sw=swOut;res.mask=lastMask}
   postMessage(res,res.mask?[res.mask.data.buffer]:[]);
 };`;
@@ -364,7 +392,7 @@ onmessage=e=>{
       if(r.mode!==mode||r.mode!==reqMode)return;
       if(r.mode==='stairs')applyStairs(r.lines,r.SH);
       else{
-        if(r.mode==='cols'){swatch(r.sw);if(r.mask){mx.putImageData(r.mask,0,0);hasMask=true}}
+        if(r.mode==='cols'||r.mode==='crates'){if(r.mode==='cols')swatch(r.sw);if(r.mask){mx.putImageData(r.mask,0,0);hasMask=true}}
         else hasMask=false;
         applyShapes(r.list,r.DW,r.DH);
       }
@@ -392,7 +420,10 @@ async function detect(){
   }
   dx.drawImage(src(),0,0,DW,DH);
   const d=dx.getImageData(0,0,DW,DH).data;
-  const r=mode==='poles'?(hasMask=false,detAuto(d)):detSeats(d);
+  let r;
+  if(mode==='poles'){hasMask=false;r=detAuto(d)}
+  else if(mode==='crates'){const sv=[colMode,sample];colMode='color';sample={hue:true,h:0,s:0.75};r=detSeats(d);[colMode,sample]=sv}
+  else r=detSeats(d);
   applyShapes(r,DW,DH);
 }
 function pickColor(p){
@@ -530,6 +561,7 @@ function drawPillars(){
     const x=q.x1*k,y=q.y1*k,w=(q.x2-q.x1)*k,h=(q.y2-q.y1)*k;
     if(!hasMask){ctx.fillStyle='rgba(255,95,162,.35)';ctx.fillRect(x,y,w,h)}
     ctx.lineWidth=2*dpr;ctx.strokeStyle='#ff5fa2';ctx.strokeRect(x,y,w,h);
+    if(mode==='crates'){const ci=crateInfo(q);tag(ci.n>1?`${i+1} · stoh ≈ ${ci.n} ks`:`${i+1} · ${ci.face}`,x+w/2,y+12*dpr,'#ff5fa2');return}
     tag(String(i+1),x+w/2,y+12*dpr,'#ff5fa2');
     if(mm)tag(fmt(q.area*mm*mm/100,0)+' cm²',x+w/2,y+h/2,'#ff5fa2');
   });
@@ -539,8 +571,8 @@ function draw(t){
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
   if(W){
     ctx.drawImage(src(),0,0,cv.width,cv.height);
-    if((mode==='cols'||mode==='stairs'||mode==='poles')&&t-lastDet>(frozen?400:(worker?60:130))){lastDet=t;detect();if(!worker)list()}
-    if(mode==='cols'||mode==='poles')drawPillars();
+    if((mode==='cols'||mode==='stairs'||mode==='poles'||mode==='crates')&&t-lastDet>(frozen?400:(worker?60:130))){lastDet=t;detect();if(!worker)list()}
+    if(mode==='cols'||mode==='poles'||mode==='crates')drawPillars();
     if(mode==='stairs')drawSteps();
     const k=mmPerPx();
     if(mode==='cal'){
@@ -574,6 +606,12 @@ function list(){
     $('#listTitle').textContent='Schody';
     const n=frozen?steps.length:stepCount();
     h=`<li><span class="v p">${n} <small>${n===1?'schod':n>=2&&n<=4?'schody':'schodů'} (počítáno zdola)</small></span></li>`;
+  }else if(mode==='crates'){
+    $('#listTitle').textContent='Přepravky E2';
+    h=pillars.length?pillars.map((q,i)=>{const ci=crateInfo(q),dc=fK*Math.max(W,H)*ci.ref/((q.x2-q.x1)*10);
+      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks`:ci.face+' <small>'+ci.dims+' mm</small>'} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
+      +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
+      :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
   }else if(mode==='cols'||mode==='poles'){
     $('#listTitle').textContent=mode==='poles'?'Sloupy':'Sedačky';
     h=pillars.length?pillars.map((q,i)=>{
@@ -617,7 +655,7 @@ cv.addEventListener('pointerdown',e=>{
   if(!W)return;
   e.preventDefault();
   const p=toImg(e);
-  if(mode==='stairs'||mode==='poles')return;
+  if(mode==='stairs'||mode==='poles'||mode==='crates')return;
   if(mode==='cols'){pickColor(p);return}
   cv.setPointerCapture(e.pointerId);
   let h=hit(p);
@@ -647,7 +685,7 @@ async function toggleFs(){
 }
 $('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
 $('#fsFreeze').onclick=()=>$('#bFreeze').click();
-$('#fsMode').onclick=()=>{const o=['cal','meas','cols','stairs','poles'];setMode(o[(o.indexOf(mode)+1)%5])};
+$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles'];setMode(o[(o.indexOf(mode)+1)%o.length])};
 document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
@@ -676,6 +714,13 @@ async function start(){
   requestAnimationFrame(draw);
 }
 $('#bStart').onclick=start;
+$('#bCrateCal').onclick=()=>{
+  const c=pillars.filter(q=>crateInfo(q).n===1).sort((p,q)=>(q.x2-q.x1)-(p.x2-p.x1))[0];
+  if(!c){$('#hint').textContent='Nevidím samostatnou přepravku. Namiř na jednu celou přepravku a zkus to znovu.';return}
+  const ci=crateInfo(c);ref=[{x:c.x1,y:c.y2},{x:c.x2,y:c.y2}];
+  $('#refSel').value=String(ci.ref);try{localStorage.setItem('refSel',String(ci.ref))}catch(e){}
+  $('#hint').textContent=`Zkalibrováno podle přepravky (${ci.face}, ${ci.ref} mm). Platí pro věci ve stejné vzdálenosti.`;list();
+};
 $('#bDistFix').onclick=()=>{$('#distForm').style.display='flex'};
 $('#bDistSave').onclick=()=>{
   const real=parseFloat($('#distReal').value),k=mmPerPx();
@@ -691,10 +736,12 @@ $('#mCal').onclick=()=>setMode('cal');
 $('#mMeas').onclick=()=>setMode('meas');
 $('#mCols').onclick=()=>setMode('cols');
 $('#mStairs').onclick=()=>setMode('stairs');
+$('#mCrates').onclick=()=>setMode('crates');
 $('#mPoles').onclick=()=>setMode('poles');
 $('#cAuto').onclick=()=>setColMode('auto');
 $('#cColor').onclick=()=>setColMode('color');
-$('#refSel').onchange=()=>{$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
+try{const v=localStorage.getItem('refSel');if(v&&[...$('#refSel').options].some(o=>o.value===v))$('#refSel').value=v;$('#own').style.display=$('#refSel').value==='own'?'flex':'none'}catch(e){}
+$('#refSel').onchange=()=>{try{localStorage.setItem('refSel',$('#refSel').value)}catch(e){}$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
 $('#ownMm').oninput=()=>{list();hint()};
 $('#list').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){lines.splice(+b.dataset.i,1);list()}};
 $('#bUndo').onclick=()=>{if(pend)pend=null;else if(lines.length)lines.pop();else if(ref.length)ref.pop();if(mode==='meas'&&!mmPerPx())setMode('cal');list();hint()};
