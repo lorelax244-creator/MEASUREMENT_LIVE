@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 1.8</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 1.9</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -481,7 +481,7 @@ function distChip(){
   const txt=d?`≈ ${fmt(d,d<100?1:0)} cm${fKm?'':' (odhad)'}`:'— (nejdřív kalibrace)';
   if(el.textContent!==txt)el.textContent=txt;
   if(!d)return;
-  const lbl='Reference ve vzdálenosti '+txt;
+  const lbl='Reference byla při kalibraci '+txt+' od objektivu';
   ctx.font=`800 ${13*dpr}px Overpass,sans-serif`;
   const tw=ctx.measureText(lbl).width,p=6*dpr,y=cv.height-30*dpr;
   ctx.fillStyle='#000c';ctx.fillRect(8*dpr,y,tw+2*p,22*dpr);
