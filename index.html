@@ -373,7 +373,8 @@ function crateInfo(q){
   const a=w/Math.max(1,h);
   const res=(side,n)=>{const S=SIDES[side];return n>1?{n,face:'stoh',side:S.face,ref:S.ref,dims:''}:{n:1,face:S.face,side:S.face,ref:S.ref,dims:S.dims}};
   /* jedna zaměřená přepravka: strana podle skutečného poměru dopočítaného z perspektivy */
-  if(q.asp&&crateSide==='auto'){const e=e2Side(q.asp);return{...res(e.side,1),asp:q.asp,exp:e.exp}}
+  if(q.asp&&crateSide==='auto'){const e=q.holes>=5?{side:'long',exp:E2.L/E2.SH}:e2Side(q.asp);return{...res(e.side,1),asp:q.asp,exp:e.exp}}
+  if(q.cut&&q.cut.some(Boolean))return{...res(crateSide==='short'?'short':'long',1),cut:true};
   if(q.asp)return{...res(crateSide,1),asp:q.asp,exp:SIDES[crateSide].ref/E2.SH};
   /* stranu zvolil uživatel: počet kusů plyne přímo z poměru stran */
   if(crateSide!=='auto')return res(crateSide,Math.max(1,Math.round(SIDES[crateSide].r/a)));
@@ -394,13 +395,13 @@ const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
 function applyShapes(r,dw,dh){
   if(mode==='crates')r=mergeCrates(r);
   const f=W/dw,fy=H/dh;
-  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,asp:q.asp||0,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
+  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,asp:q.asp||0,holes:q.holes||0,cut:q.cut||null,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
     det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1),oy=Math.min(t.y2,q.y2)-Math.max(t.y1,q.y1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&oy>0&&dc<bd){bd=dc;best=i}});
-    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*0.5:q.asp;t.hits++;t.miss=0}
+    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*0.5:q.asp;t.holes=q.holes;t.cut=q.cut;t.hits++;t.miss=0}
     else t.miss++;
   }
   det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,sh:[q.seams],hits:1,miss:0})});
@@ -526,7 +527,7 @@ function detOneCrate(d,DW,DH,lk,fk){
     const a0=Math.max(0,x1-2),a1=Math.min(DW-1,x2+2),b0=Math.max(0,y1-2),b1=Math.min(DH-1,y2+2);let red=0;
     for(let y=b0;y<=b1;y++)for(let x=a0;x<=a1;x++)red+=m[y*DW+x];
     if(red/Math.max(1,(a1-a0+1)*(b1-b0+1)-n)<0.7)continue;
-    P.push({x:sx/n+0.5,y:sy/n+0.5,h:y2-y1+1});
+    P.push({x:sx/n+0.5,y:sy/n+0.5,h:y2-y1+1,a:n});
   }
   /* řady otvorů */
   const n=P.length,tol=Math.max(1.5,DW*0.006),cands=[];
@@ -544,8 +545,10 @@ function detOneCrate(d,DW,DH,lk,fk){
   /* z každé řady jeden bok přepravky */
   let best=null,bs=-1e9;
   for(const r of rows){
-    let cx=0,cy=0;for(const k of r.idx){cx+=P[k].x;cy+=P[k].y}cx/=r.cnt;cy/=r.cnt;
-    let sxx=0,sxy=0,syy=0;for(const k of r.idx){const a=P[k].x-cx,b=P[k].y-cy;sxx+=a*a;sxy+=a*b;syy+=b*b}
+    /* směr řady jen z malých štěrbin: velký úchyt má střed jinde a řadu by natočil */
+    const ar=r.idx.map(k=>P[k].a).sort((p,q)=>p-q),amed=ar[ar.length>>1],fi=r.idx.filter(k=>P[k].a<=amed*2),fit=fi.length>=2?fi:r.idx;
+    let cx=0,cy=0;for(const k of fit){cx+=P[k].x;cy+=P[k].y}cx/=fit.length;cy/=fit.length;
+    let sxx=0,sxy=0,syy=0;for(const k of fit){const a=P[k].x-cx,b=P[k].y-cy;sxx+=a*a;sxy+=a*b;syy+=b*b}
     const th=0.5*Math.atan2(2*sxy,sxx-syy);let ux=Math.cos(th),uy=Math.sin(th);if(ux<0){ux=-ux;uy=-uy}
     let nx=-uy,ny=ux;if(ny<0){nx=-nx;ny=-ny}
     let s1=1e9,s2=-1e9;for(const k of r.idx){const s=(P[k].x-cx)*ux+(P[k].y-cy)*uy;if(s<s1)s1=s;if(s>s2)s2=s}
@@ -572,14 +575,14 @@ function detOneCrate(d,DW,DH,lk,fk){
     const e1=Math.min(s1-L*0.05,a+off),e2=Math.max(s2+L*0.05,b+off),ratio=(e2-e1)/Math.max(1,t2-t1);
     if(ratio<1.3||ratio>4.5)continue;
     const fx=lk?lk.x:DW/2,fy=lk?lk.y:DH/2,sc=r.cnt-(lk?20:4)*Math.hypot(cx-fx,cy-fy)/DW;
-    if(sc>bs){bs=sc;const pt=(s,t)=>[cx+s*ux+t*nx,cy+s*uy+t*ny];best={c:[pt(e1,t1),pt(e2,t1),pt(e2,t2),pt(e1,t2)]}}
+    if(sc>bs){bs=sc;const pt=(s,t)=>[cx+s*ux+t*nx,cy+s*uy+t*ny];best={c:[pt(e1,t1),pt(e2,t1),pt(e2,t2),pt(e1,t2)],cnt:r.cnt}}
   }
   if(!best)return[];
-  const f=(fk||0.751)*Math.max(DW,DH);best.c=snapQuad(best.c,gx,gy,DW,DH,f);
-  const gm=quadGeom(best.c,DW/2,DH/2,f);
+  const f=(fk||0.751)*Math.max(DW,DH),sq=snapQuad(best.c,gx,gy,DW,DH,f,best.cnt>=5?'long':null);best.c=sq.c;
+  const gm=sq.cut.some(Boolean)?null:quadGeom(best.c,DW/2,DH/2,f);
   const xs=best.c.map(p=>p[0]),ys=best.c.map(p=>p[1]);
   const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
-  return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c,asp:gm?gm.asp:0,cos:gm?gm.cos:0}];
+  return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c,cut:sq.cut,holes:best.cnt,asp:gm?gm.asp:0,cos:gm?gm.cos:0}];
 }
 
 /* skutečné rozměry E2 (Euronorm, katalogy výrobců): vně 600 × 400 × 200 mm, ve stohu je bok vidět
@@ -604,10 +607,14 @@ function e2Side(asp){
 /* doladění rohů: pro každou stranu obrysu se najde několik kandidátních skutečných hran poblíž,
    pak se vybere kombinace, která má souvislé hrany a zároveň nejlépe odpovídá skutečnému boku E2
    (poměr 600:189 nebo 400:189 a pravé úhly v prostoru). Rohy jsou průsečíky stran. */
-function snapQuad(C,gx,gy,DW,DH,f){
+/* hint 'long': v řadě je aspoň 5 otvorů (úchyt + štěrbiny), takový je jen delší bok E2 */
+function snapQuad(C,gx,gy,DW,DH,f,hint){
   const T=12,cand=[];
   const len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
   const wTop=(len(C[0],C[1])+len(C[3],C[2]))/2,hSide=(len(C[0],C[3])+len(C[1],C[2]))/2;
+  /* okraje záběru jako přímky: přepravka může být fotkou uříznutá */
+  const borders=[{x:0,y:0,ux:0,uy:1},{x:DW-1,y:0,ux:0,uy:1},{x:0,y:0,ux:1,uy:0},{x:0,y:DH-1,ux:1,uy:0}];
+  const bdist=(p,b)=>b.ux===0?Math.abs(p[0]-b.x):Math.abs(p[1]-b.y);
   for(let k=0;k<4;k++){
     const p=C[k],q=C[(k+1)%4],L=len(p,q),dx=(q[0]-p[0])/L,dy=(q[1]-p[1])/L,mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
     const side=k%2===1,A=side?22:8,R=side?wTop*0.2:hSide*0.25,all=[];
@@ -627,19 +634,45 @@ function snapQuad(C,gx,gy,DW,DH,f){
     const top=[];
     for(const l of all){if(l.sc<0.3||top.length>=5)break;if(top.every(t=>Math.abs(t.o-l.o)>2||Math.abs(t.da-l.da)>4))top.push(l)}
     top.push({sc:0,x:mx,y:my,ux:dx,uy:dy});
+    /* strana blízko okraje fotky: přepravka pokračuje mimo záběr, roh leží na okraji */
+    for(const b of borders){const lim=(side?wTop:hSide)*0.15;if(Math.min(bdist(p,b),bdist(q,b))<lim&&Math.abs(b.ux*dx+b.uy*dy)>0.5)top.push({sc:0.7,border:true,...b})}
     cand.push(top);
   }
   const corners=ls=>{const out=[];for(let k=0;k<4;k++){const a=ls[(k+3)%4],b=ls[k],den=a.ux*b.uy-a.uy*b.ux;
     if(Math.abs(den)<0.2)return null;const t=((b.x-a.x)*b.uy-(b.y-a.y)*b.ux)/den,P=[a.x+a.ux*t,a.y+a.uy*t];
-    if(len(P,C[k])>Math.max(wTop,hSide)*0.4)return null;out.push(P)}return out};
+    if(len(P,C[k])>Math.max(wTop,hSide)*(a.border||b.border?0.8:0.4))return null;out.push(P)}return out};
+  /* úhel kamery: horní a dolní hrana jednoho boku jsou v prostoru rovnoběžné. Na fotce se kvůli
+     perspektivě sbíhají jen málo (bok je vysoký 189 mm), proto se dolní hrana hledá jen v úhlu
+     nejvýš ±3° od horní hrany. Svislá čela se při náklonu telefonu sbíhají víc, u nich hlídá úhel kamery
+     prostorová kontrola pravých úhlů (quadGeom). */
+  const p2=C[2],p3=C[3],L2=len(p2,p3),m2x=(p2[0]+p3[0])/2,m2y=(p2[1]+p3[1])/2,R2=hSide*0.35;
+  const edgeFrac=(x0,y0,ux,uy,L)=>{const nx=-uy,ny=ux;let n=0,hit=0;
+    for(let t=-L*0.4;t<=L*0.4;t+=1){const x=Math.round(x0+ux*t),y=Math.round(y0+uy*t);if(x<1||y<1||x>=DW-1||y>=DH-1)continue;
+      const i=y*DW+x;n++;if(Math.abs(gx[i]*nx+gy[i]*ny)>T)hit++}return n<L*0.4?-1:hit/n};
+  const bottomsFor=l0=>{
+    const all=[],bx=(p3[0]-p2[0])/L2,by=(p3[1]-p2[1])/L2,nx=-by,ny=bx;
+    for(let dd=-3;dd<=3;dd+=1){
+      const c=Math.cos(dd*Math.PI/180),sn=Math.sin(dd*Math.PI/180);let ux=l0.ux*c-l0.uy*sn,uy=l0.ux*sn+l0.uy*c;
+      if(ux*bx+uy*by<0){ux=-ux;uy=-uy}
+      for(let o=-R2;o<=R2;o+=0.5){const x0=m2x+nx*o,y0=m2y+ny*o,fr=edgeFrac(x0,y0,ux,uy,L2);if(fr<0.3)continue;
+        all.push({sc:fr-Math.abs(o)/R2*0.08,o,dd,x:x0,y:y0,ux,uy})}
+    }
+    all.sort((a,b)=>b.sc-a.sc);const top=[];
+    for(const l of all){if(top.length>=5)break;if(top.every(t=>Math.abs(t.o-l.o)>2||Math.abs(t.dd-l.dd)>1))top.push(l)}
+    return top.concat(cand[2].filter(l=>l.border));
+  };
+  const AL=E2.L/E2.SH;
   let best=null,bs=-1e9;
-  for(const l0 of cand[0])for(const l1 of cand[1])for(const l2 of cand[2])for(const l3 of cand[3]){
+  for(const l0 of cand[0]){const bots=l0.border?cand[2]:bottomsFor(l0);for(const l1 of cand[1])for(const l2 of bots)for(const l3 of cand[3]){
     const Q=corners([l0,l1,l2,l3]);if(!Q)continue;
     const gm=quadGeom(Q,DW/2,DH/2,f);if(!gm)continue;
-    const sc=l0.sc+l1.sc+l2.sc+l3.sc-2*e2Side(gm.asp).err-1.5*Math.abs(gm.cos);
-    if(sc>bs){bs=sc;best=Q}
-  }
-  return best||C;
+    const cutEnd=l1.border||l3.border,cutAny=cutEnd||l0.border||l2.border;
+    /* uříznutá přepravka smí být kratší než celý bok, ne delší */
+    const asp=cutEnd?Math.max(0,Math.log(gm.asp/AL)):cutAny?0:hint?Math.abs(Math.log(gm.asp/AL)):e2Side(gm.asp).err;
+    const sc=l0.sc+l1.sc+l2.sc+l3.sc-2*asp-(cutAny?0:1.5*Math.abs(gm.cos));
+    if(sc>bs){bs=sc;best={c:Q,cut:[l3.border||l0.border,l0.border||l1.border,l1.border||l2.border,l2.border||l3.border].map(Boolean)}}
+  }}
+  return best||{c:C,cut:[false,false,false,false]};
 }
 /* ---------- hledání sloupů ---------- */
 function longestRun(ok,gap){
@@ -771,7 +804,8 @@ function drawPillars(){
       ctx.lineWidth=5*dpr;ctx.strokeStyle='#000a';ctx.stroke();ctx.lineWidth=3*dpr;ctx.strokeStyle='#ffd23f';ctx.stroke();
       for(let j=1;j<ci.n;j++){const u=j/ci.n,l=[P[0][0]+(P[3][0]-P[0][0])*u,P[0][1]+(P[3][1]-P[0][1])*u],r=[P[1][0]+(P[2][0]-P[1][0])*u,P[1][1]+(P[2][1]-P[1][1])*u];
         ctx.beginPath();ctx.moveTo(l[0],l[1]);ctx.lineTo(r[0],r[1]);ctx.lineWidth=2*dpr;ctx.setLineDash([6*dpr,4*dpr]);ctx.strokeStyle='#ffd23f';ctx.stroke();ctx.setLineDash([])}
-      P.forEach(v=>{ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.arc(v[0],v[1],4*dpr,0,7);ctx.fill()});
+      /* roh na okraji fotky (přepravka pokračuje mimo záběr) je jen obrysový kroužek */
+      P.forEach((v,j)=>{ctx.beginPath();ctx.arc(v[0],v[1],(q.cut&&q.cut[j]?6:4)*dpr,0,7);if(q.cut&&q.cut[j]){ctx.lineWidth=2*dpr;ctx.strokeStyle='#ffd23f';ctx.stroke()}else{ctx.fillStyle='#ffd23f';ctx.fill()}});
       const cx=(P[0][0]+P[1][0]+P[2][0]+P[3][0])/4,cy=(P[0][1]+P[1][1]+P[2][1]+P[3][1])/4;
       tag(ci.n>1?`${i+1} · stoh ≈ ${ci.n} ks`:`${i+1} · ${ci.face}`,cx,cy,'#ffd23f');return;
     }
@@ -823,7 +857,7 @@ function list(){
   }else if(mode==='crates'){
     $('#listTitle').textContent='Přepravky E2';
     h=pillars.length?pillars.map((q,i)=>{const ci=crateInfo(q),dc=fK*Math.max(W,H)*ci.ref/((q.x2-q.x1)*10);
-      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'}${ci.asp?` <small>· poměr z fotky ${fmt(ci.asp,2)}, E2 ${fmt(ci.exp,2)} (odchylka ${fmt(Math.abs(ci.asp/ci.exp-1)*100,0)} %)</small>`:''} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
+      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'}${ci.cut?' <small>· částečně mimo záběr, roh na okraji fotky</small>':''}${ci.asp?` <small>· poměr z fotky ${fmt(ci.asp,2)}, E2 ${fmt(ci.exp,2)} (odchylka ${fmt(Math.abs(ci.asp/ci.exp-1)*100,0)} %)</small>`:''} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
       +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
   }else if(mode==='cols'||mode==='poles'){
