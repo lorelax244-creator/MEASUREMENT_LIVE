@@ -619,7 +619,8 @@ function snapQuad(C,gx,gy,DW,DH,f){
           const x=Math.round(cx+ux*t),y=Math.round(cy+uy*t);if(x<1||y<1||x>=DW-1||y>=DH-1)continue;
           const i=y*DW+x;n++;if(Math.abs(gx[i]*nx+gy[i]*ny)>T)hit++}
         if(n<L*0.4)continue;
-        all.push({sc:hit/n-Math.abs(o)/R*0.08,o,da,x:cx,y:cy,ux,uy});
+        /* u čel přepravky má přednost vnější hrana (skutečný roh), ne vnitřní žebro */
+        all.push({sc:hit/n-(side?(o>0?o/R*0.25:-o/R*0.02):Math.abs(o)/R*0.08),o,da,x:cx,y:cy,ux,uy});
       }
     }
     all.sort((p,q)=>q.sc-p.sc);
