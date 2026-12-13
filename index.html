@@ -372,6 +372,9 @@ function crateInfo(q){
   if(q.c){const L=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);w=(L(q.c[0],q.c[1])+L(q.c[3],q.c[2]))/2;h=(L(q.c[0],q.c[3])+L(q.c[1],q.c[2]))/2}
   const a=w/Math.max(1,h);
   const res=(side,n)=>{const S=SIDES[side];return n>1?{n,face:'stoh',side:S.face,ref:S.ref,dims:''}:{n:1,face:S.face,side:S.face,ref:S.ref,dims:S.dims}};
+  /* jedna zaměřená přepravka: strana podle skutečného poměru dopočítaného z perspektivy */
+  if(q.asp&&crateSide==='auto'){const e=e2Side(q.asp);return{...res(e.side,1),asp:q.asp,exp:e.exp}}
+  if(q.asp)return{...res(crateSide,1),asp:q.asp,exp:SIDES[crateSide].ref/E2.SH};
   /* stranu zvolil uživatel: počet kusů plyne přímo z poměru stran */
   if(crateSide!=='auto')return res(crateSide,Math.max(1,Math.round(SIDES[crateSide].r/a)));
   /* automaticky: poměr stran sám nestačí (stoh 2 ks z delšího boku = 1 ks shora, 600 × 400),
@@ -391,13 +394,13 @@ const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
 function applyShapes(r,dw,dh){
   if(mode==='crates')r=mergeCrates(r);
   const f=W/dw,fy=H/dh;
-  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
+  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,asp:q.asp||0,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
     det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1),oy=Math.min(t.y2,q.y2)-Math.max(t.y1,q.y1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&oy>0&&dc<bd){bd=dc;best=i}});
-    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();t.hits++;t.miss=0}
+    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*0.5:q.asp;t.hits++;t.miss=0}
     else t.miss++;
   }
   det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,sh:[q.seams],hits:1,miss:0})});
@@ -432,6 +435,9 @@ ${detSeats}
 ${detStairsE}
 ${detOneCrate}
 ${snapQuad}
+${quadGeom}
+${e2Side}
+const E2=${JSON.stringify(E2)};
 onmessage=e=>{
   const m=e.data;DW=m.DW;DH=m.DH;colMode=m.colMode;sample=m.sample;S=m.sens;swOut=null;lastMask=null;
   const w=m.mode==='stairs'?120:m.mode==='crates'?m.CW:DW,h=m.mode==='stairs'?m.SH:m.mode==='crates'?m.CH:DH;
@@ -440,7 +446,7 @@ onmessage=e=>{
   const d=c.getImageData(0,0,w,h).data,res={mode:m.mode,DW,DH,SH:m.SH};
   if(m.mode==='stairs')res.lines=detStairsE(d,120,m.SH,S).lines;
   else if(m.mode==='poles')res.list=detAuto(d);
-  else if(m.mode==='crates'){res.list=detOneCrate(d,w,h,m.lk);res.DW=w;res.DH=h}
+  else if(m.mode==='crates'){res.list=detOneCrate(d,w,h,m.lk,m.fK);res.DW=w;res.DH=h}
   else{res.list=detSeats(d);res.sw=swOut;res.mask=lastMask}
   postMessage(res,res.mask?[res.mask.data.buffer]:[]);
 };`;
@@ -467,7 +473,7 @@ async function detect(){
     try{
       const SH=stairsH(),[CW,CH]=crateSize(),w=mode==='stairs'?120:mode==='crates'?CW:DW,h=mode==='stairs'?SH:mode==='crates'?CH:DH;
       const bmp=await createImageBitmap(src(),{resizeWidth:w,resizeHeight:h,resizeQuality:'low'});
-      worker.postMessage({mode,DW,DH,SH,CW,CH,lk:lockFor(CW),colMode,sample,sens:sens(),bmp},[bmp]);
+      worker.postMessage({mode,DW,DH,SH,CW,CH,lk:lockFor(CW),fK,colMode,sample,sens:sens(),bmp},[bmp]);
     }catch(e){busy=false;worker=null}
     return;
   }
@@ -480,7 +486,7 @@ async function detect(){
   const d=dx.getImageData(0,0,DW,DH).data;
   let r;
   if(mode==='poles'){hasMask=false;r=detAuto(d)}
-  else if(mode==='crates'){hasMask=false;const [CW,CH]=crateSize();sc.width=CW;sc.height=CH;sx2.drawImage(src(),0,0,CW,CH);applyShapes(detOneCrate(sx2.getImageData(0,0,CW,CH).data,CW,CH,lockFor(CW)),CW,CH);return}
+  else if(mode==='crates'){hasMask=false;const [CW,CH]=crateSize();sc.width=CW;sc.height=CH;sx2.drawImage(src(),0,0,CW,CH);applyShapes(detOneCrate(sx2.getImageData(0,0,CW,CH).data,CW,CH,lockFor(CW),fK),CW,CH);return}
   else r=detSeats(d);
   applyShapes(r,DW,DH);
 }
@@ -502,7 +508,7 @@ function pickColor(p){
    3) otvory ležící v jedné řadě určí směr a polohu boku přepravky i pod úhlem,
    4) horní a dolní okraj boku = nejbližší výrazné hrany souběžné s řadou otvorů,
    5) do stran se bok protáhne, dokud je červený a nepřijde svislá spára. */
-function detOneCrate(d,DW,DH,lk){
+function detOneCrate(d,DW,DH,lk,fk){
   const N=DW*DH,m=new Uint8Array(N),g=new Float32Array(N);
   for(let i=0;i<N;i++){const r=d[i*4],gg=d[i*4+1],b=d[i*4+2],q=hsv(r,gg,b),hh=Math.min(q[0],360-q[0]);m[i]=hh<12&&q[1]>0.72&&q[2]>0.3?1:0;g[i]=0.299*r+0.587*gg+0.114*b}
   const gx=new Float32Array(N),gy=new Float32Array(N);
@@ -569,22 +575,42 @@ function detOneCrate(d,DW,DH,lk){
     if(sc>bs){bs=sc;const pt=(s,t)=>[cx+s*ux+t*nx,cy+s*uy+t*ny];best={c:[pt(e1,t1),pt(e2,t1),pt(e2,t2),pt(e1,t2)]}}
   }
   if(!best)return[];
-  best.c=snapQuad(best.c,gx,gy,DW,DH);
+  const f=(fk||0.751)*Math.max(DW,DH);best.c=snapQuad(best.c,gx,gy,DW,DH,f);
+  const gm=quadGeom(best.c,DW/2,DH/2,f);
   const xs=best.c.map(p=>p[0]),ys=best.c.map(p=>p[1]);
   const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
-  return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c}];
+  return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c,asp:gm?gm.asp:0,cos:gm?gm.cos:0}];
 }
 
-/* doladění rohů: každou stranu obrysu posune a natočí na nejsouvislejší skutečnou hranu poblíž,
-   rohy jsou pak průsečíky sousedních stran */
-function snapQuad(C,gx,gy,DW,DH){
-  const T=12,lines=[];
+/* skutečné rozměry E2 (Euronorm, katalogy výrobců): vně 600 × 400 × 200 mm, ve stohu je bok vidět
+   jen na výšku stohování 189 mm. Viditelný bok má proto poměr 600/189 (delší) nebo 400/189 (kratší). */
+const E2={L:600,W:400,H:200,SH:189};
+/* geometrie čtyřúhelníku: z rohů a ohniskové vzdálenosti dopočítá skutečný poměr stran obdélníku
+   v prostoru (šířka/výška) a kosinus jeho úhlu (u skutečného obdélníku 0) – i při šikmém pohledu */
+function quadGeom(C,cx,cy,f){
+  const x=C.map(p=>p[0]-cx),y=C.map(p=>p[1]-cy);
+  const dx1=x[1]-x[2],dx2=x[3]-x[2],dx3=x[0]-x[1]+x[2]-x[3],dy1=y[1]-y[2],dy2=y[3]-y[2],dy3=y[0]-y[1]+y[2]-y[3];
+  const den=dx1*dy2-dx2*dy1;if(Math.abs(den)<1e-9)return null;
+  const g=(dx3*dy2-dx2*dy3)/den,h=(dx1*dy3-dx3*dy1)/den;
+  const a=[(x[1]-x[0]+g*x[1])/f,(y[1]-y[0]+g*y[1])/f,g],b=[(x[3]-x[0]+h*x[3])/f,(y[3]-y[0]+h*y[3])/f,h];
+  const na=Math.hypot(...a),nb=Math.hypot(...b);if(!na||!nb)return null;
+  return{asp:na/nb,cos:(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/(na*nb)};
+}
+/* nejbližší strana E2 k naměřenému poměru */
+function e2Side(asp){
+  const al=E2.L/E2.SH,as=E2.W/E2.SH,el=Math.abs(Math.log(asp/al)),es=Math.abs(Math.log(asp/as));
+  return el<=es?{side:'long',exp:al,err:el}:{side:'short',exp:as,err:es};
+}
+/* doladění rohů: pro každou stranu obrysu se najde několik kandidátních skutečných hran poblíž,
+   pak se vybere kombinace, která má souvislé hrany a zároveň nejlépe odpovídá skutečnému boku E2
+   (poměr 600:189 nebo 400:189 a pravé úhly v prostoru). Rohy jsou průsečíky stran. */
+function snapQuad(C,gx,gy,DW,DH,f){
+  const T=12,cand=[];
   const len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
   const wTop=(len(C[0],C[1])+len(C[3],C[2]))/2,hSide=(len(C[0],C[3])+len(C[1],C[2]))/2;
   for(let k=0;k<4;k++){
     const p=C[k],q=C[(k+1)%4],L=len(p,q),dx=(q[0]-p[0])/L,dy=(q[1]-p[1])/L,mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
-    const side=k%2===1,A=side?22:8,R=side?wTop*0.2:hSide*0.25;
-    let best=null,bs=-1;
+    const side=k%2===1,A=side?22:8,R=side?wTop*0.2:hSide*0.25,all=[];
     for(let da=-A;da<=A;da+=2){
       const c=Math.cos(da*Math.PI/180),s=Math.sin(da*Math.PI/180),ux=dx*c-dy*s,uy=dx*s+dy*c,nx=-uy,ny=ux;
       for(let o=-R;o<=R;o+=0.5){
@@ -593,20 +619,26 @@ function snapQuad(C,gx,gy,DW,DH){
           const x=Math.round(cx+ux*t),y=Math.round(cy+uy*t);if(x<1||y<1||x>=DW-1||y>=DH-1)continue;
           const i=y*DW+x;n++;if(Math.abs(gx[i]*nx+gy[i]*ny)>T)hit++}
         if(n<L*0.4)continue;
-        const sc=hit/n-Math.abs(o)/R*0.08;
-        if(sc>bs){bs=sc;best={x:cx,y:cy,ux,uy}}
+        all.push({sc:hit/n-Math.abs(o)/R*0.08,o,da,x:cx,y:cy,ux,uy});
       }
     }
-    lines.push(bs>0.35?best:{x:mx,y:my,ux:dx,uy:dy});
+    all.sort((p,q)=>q.sc-p.sc);
+    const top=[];
+    for(const l of all){if(l.sc<0.3||top.length>=5)break;if(top.every(t=>Math.abs(t.o-l.o)>2||Math.abs(t.da-l.da)>4))top.push(l)}
+    top.push({sc:0,x:mx,y:my,ux:dx,uy:dy});
+    cand.push(top);
   }
-  const out=[];
-  for(let k=0;k<4;k++){
-    const a=lines[(k+3)%4],b=lines[k],den=a.ux*b.uy-a.uy*b.ux;
-    if(Math.abs(den)<0.2){out.push(C[k]);continue}
-    const t=((b.x-a.x)*b.uy-(b.y-a.y)*b.ux)/den,P=[a.x+a.ux*t,a.y+a.uy*t];
-    out.push(len(P,C[k])<Math.max(wTop,hSide)*0.4?P:C[k]);
+  const corners=ls=>{const out=[];for(let k=0;k<4;k++){const a=ls[(k+3)%4],b=ls[k],den=a.ux*b.uy-a.uy*b.ux;
+    if(Math.abs(den)<0.2)return null;const t=((b.x-a.x)*b.uy-(b.y-a.y)*b.ux)/den,P=[a.x+a.ux*t,a.y+a.uy*t];
+    if(len(P,C[k])>Math.max(wTop,hSide)*0.4)return null;out.push(P)}return out};
+  let best=null,bs=-1e9;
+  for(const l0 of cand[0])for(const l1 of cand[1])for(const l2 of cand[2])for(const l3 of cand[3]){
+    const Q=corners([l0,l1,l2,l3]);if(!Q)continue;
+    const gm=quadGeom(Q,DW/2,DH/2,f);if(!gm)continue;
+    const sc=l0.sc+l1.sc+l2.sc+l3.sc-2*e2Side(gm.asp).err-1.5*Math.abs(gm.cos);
+    if(sc>bs){bs=sc;best=Q}
   }
-  return out;
+  return best||C;
 }
 /* ---------- hledání sloupů ---------- */
 function longestRun(ok,gap){
@@ -790,7 +822,7 @@ function list(){
   }else if(mode==='crates'){
     $('#listTitle').textContent='Přepravky E2';
     h=pillars.length?pillars.map((q,i)=>{const ci=crateInfo(q),dc=fK*Math.max(W,H)*ci.ref/((q.x2-q.x1)*10);
-      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
+      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'}${ci.asp?` <small>· poměr z fotky ${fmt(ci.asp,2)}, E2 ${fmt(ci.exp,2)} (odchylka ${fmt(Math.abs(ci.asp/ci.exp-1)*100,0)} %)</small>`:''} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
       +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
   }else if(mode==='cols'||mode==='poles'){
