@@ -431,6 +431,7 @@ ${buildMask}
 ${detSeats}
 ${detStairsE}
 ${detOneCrate}
+${snapQuad}
 onmessage=e=>{
   const m=e.data;DW=m.DW;DH=m.DH;colMode=m.colMode;sample=m.sample;S=m.sens;swOut=null;lastMask=null;
   const w=m.mode==='stairs'?120:m.mode==='crates'?m.CW:DW,h=m.mode==='stairs'?m.SH:m.mode==='crates'?m.CH:DH;
@@ -568,11 +569,45 @@ function detOneCrate(d,DW,DH,lk){
     if(sc>bs){bs=sc;const pt=(s,t)=>[cx+s*ux+t*nx,cy+s*uy+t*ny];best={c:[pt(e1,t1),pt(e2,t1),pt(e2,t2),pt(e1,t2)]}}
   }
   if(!best)return[];
+  best.c=snapQuad(best.c,gx,gy,DW,DH);
   const xs=best.c.map(p=>p[0]),ys=best.c.map(p=>p[1]);
   const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
   return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c}];
 }
 
+/* doladění rohů: každou stranu obrysu posune a natočí na nejsouvislejší skutečnou hranu poblíž,
+   rohy jsou pak průsečíky sousedních stran */
+function snapQuad(C,gx,gy,DW,DH){
+  const T=12,lines=[];
+  const len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const wTop=(len(C[0],C[1])+len(C[3],C[2]))/2,hSide=(len(C[0],C[3])+len(C[1],C[2]))/2;
+  for(let k=0;k<4;k++){
+    const p=C[k],q=C[(k+1)%4],L=len(p,q),dx=(q[0]-p[0])/L,dy=(q[1]-p[1])/L,mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
+    const side=k%2===1,A=side?22:8,R=side?wTop*0.2:hSide*0.25;
+    let best=null,bs=-1;
+    for(let da=-A;da<=A;da+=2){
+      const c=Math.cos(da*Math.PI/180),s=Math.sin(da*Math.PI/180),ux=dx*c-dy*s,uy=dx*s+dy*c,nx=-uy,ny=ux;
+      for(let o=-R;o<=R;o+=0.5){
+        const cx=mx+nx*o,cy=my+ny*o;let n=0,hit=0;
+        for(let t=-L*0.4;t<=L*0.4;t+=1){
+          const x=Math.round(cx+ux*t),y=Math.round(cy+uy*t);if(x<1||y<1||x>=DW-1||y>=DH-1)continue;
+          const i=y*DW+x;n++;if(Math.abs(gx[i]*nx+gy[i]*ny)>T)hit++}
+        if(n<L*0.4)continue;
+        const sc=hit/n-Math.abs(o)/R*0.08;
+        if(sc>bs){bs=sc;best={x:cx,y:cy,ux,uy}}
+      }
+    }
+    lines.push(bs>0.35?best:{x:mx,y:my,ux:dx,uy:dy});
+  }
+  const out=[];
+  for(let k=0;k<4;k++){
+    const a=lines[(k+3)%4],b=lines[k],den=a.ux*b.uy-a.uy*b.ux;
+    if(Math.abs(den)<0.2){out.push(C[k]);continue}
+    const t=((b.x-a.x)*b.uy-(b.y-a.y)*b.ux)/den,P=[a.x+a.ux*t,a.y+a.uy*t];
+    out.push(len(P,C[k])<Math.max(wTop,hSide)*0.4?P:C[k]);
+  }
+  return out;
+}
 /* ---------- hledání sloupů ---------- */
 function longestRun(ok,gap){
   let best=[0,-1],st=-1,last=-1;
