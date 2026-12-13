@@ -64,7 +64,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.3</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.4</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -100,6 +100,11 @@ ul.tips li{margin:4px 0}
   <div class="row" id="cRow">
     <button id="cAuto" aria-pressed="true">Automaticky</button>
     <button id="cColor" aria-pressed="false">Ťuknout na sedačku</button>
+  </div>
+  <div class="row" id="crRow" style="display:none" role="group" aria-label="Pohled na přepravky">
+    <button id="sAuto" aria-pressed="true">Pohled: automaticky</button>
+    <button id="sLong" aria-pressed="false">Z delšího boku</button>
+    <button id="sShort" aria-pressed="false">Z kratšího boku</button>
   </div>
   <label class="f" style="margin-top:8px"><span id="sensLbl">Tolerance barvy</span> <span id="sw" style="display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--line);vertical-align:middle"></span>
     <input type="range" id="sens" min="1" max="10" value="5">
@@ -148,12 +153,14 @@ ul.tips li{margin:4px 0}
   <ul class="tips">
     <li>Body se drží na místě obrazovky. Na živém obraze proto drž telefon v klidu, nebo obraz zmraz.</li>
     <li>Když telefonem pohneš, přiblížíš ho nebo oddálíš, udělej novou kalibraci.</li>
+    <li>Po nové kalibraci zůstanou dřívější měření v seznamu s pevnou hodnotou (šedě, s číslem kalibrace). Nová kalibrace je už nepřepočítá.</li>
     <li>Sedačky se hledají podle barvy čalounění. Automatika vezme nejvýraznější barvu v záběru, třeba červenou.</li>
     <li>Když hledá špatnou barvu, ťukni na <b>Ťuknout na sedačku</b> a pak na jednu sedačku.</li>
     <li>Když se dvě sedačky spojí do jedné, posuň toleranci doleva. Když sedačky nenajde celé, doprava.</li>
     <li>Schody snímej zepředu, zdola nebo shora po ose schodiště, s telefonem drženým rovně. Šikmý pohled z boku počet zkreslí.</li>
     <li>Když počítá víc schodů, než jich je (třeba vzorek dlažby), posuň citlivost doleva.</li>
-    <li>Přepravky E2: aplikace pozná, jestli přepravku vidí z delšího boku, z kratšího boku nebo shora, a u každé odhadne vzdálenost od objektivu. U vysokého stohu odhaduje počet kusů z poměru stran, předpokládá pohled z delšího boku.</li>
+    <li>Přepravky E2: aplikace pozná, jestli přepravku vidí z delšího boku, z kratšího boku nebo shora, a u každé odhadne vzdálenost od objektivu. Počet kusů ve stohu určí z vodorovných spár mezi přepravkami a z poměru stran.</li>
+    <li>Stoh 2 přepravek z delšího boku vypadá stejně jako jedna přepravka shora. Když se aplikace splete, zvol <b>Z delšího boku</b> nebo <b>Z kratšího boku</b> a počet se spočítá přesně podle té strany.</li>
     <li>Kalibrační čára (tyrkysová) je vidět jen v režimu Kalibrace a měřicí čáry (žluté) jen v režimu Měření. Platí ale pořád.</li>
     <li>Sloupy fotografuj zepředu, telefon drž svisle. Nejlépe se hledají na jednolitém pozadí (nebe, zeď).</li>
     <li>Dvojitý sloup s mezerou uprostřed: posuň citlivost doprava a rozdělí se na dva. Doleva se spojí v jeden.</li>
@@ -176,6 +183,13 @@ let fK=0.751,fKm=false;
 try{const v=parseFloat(localStorage.getItem('fK'));if(v>0.2&&v<3){fK=v;fKm=true}}catch(e){}
 const distCm=()=>{const k=mmPerPx();return k?fK*Math.max(W,H)*k/10:0};
 let mode='cal',ref=[],lines=[],pend=null,drag=null,s=1,dpr=1;
+/* měření z dřívějších kalibrací: hodnota se zafixuje, aby ji nová kalibrace tiše nepřepočítala */
+let archived=[],calNo=1;
+function archiveLines(){
+  const k=mmPerPx();
+  if(k&&lines.length){for(const [a,b] of lines)archived.push({mm:dist(a,b)*k,cal:calNo});calNo++}
+  lines=[];pend=null;
+}
 let colMode='auto',sample=null,pillars=[],tracks=[],lastDet=0,DW=160,DH=90,hasMask=false;
 
 const refMM=()=>{const v=$('#refSel').value;return v==='own'?parseFloat($('#ownMm').value)||0:parseFloat(v)};
@@ -203,6 +217,7 @@ function setMode(m){
   const det=m==='cols'||m==='stairs'||m==='poles'||m==='crates';
   $('#colPanel').style.display=det?'block':'none';
   $('#cRow').style.display=m==='cols'?'flex':'none';
+  $('#crRow').style.display=m==='crates'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
   $('#sensLbl').textContent=m==='cols'||m==='crates'?'Tolerance barvy':'Citlivost';
   $('#bCrateCal').style.display=m==='crates'?'block':'none';
@@ -301,13 +316,14 @@ function detSeats(d){
     cuts.sort((u,v)=>u-v);
     cuts.push(c.x2);
     for(let s=0;s<cuts.length-1;s++){
-      const a=cuts[s],b=cuts[s+1];let n=0,y1=DH,y2=0;
-      for(let y=c.y1;y<c.y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){n++;if(y<y1)y1=y;if(y>y2)y2=y}
+      const a=cuts[s],b=cuts[s+1];let n=0,y1=DH,y2=0;const rc=new Float32Array(c.y2-c.y1);
+      for(let y=c.y1;y<c.y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){n++;rc[y-c.y1]++;if(y<y1)y1=y;if(y>y2)y2=y}
       if(n<minA*0.5||b-a<DW*0.05||y2-y1+1<DH*0.04||n/((b-a)*(y2-y1+1))<0.25)continue;
+      const rf=[];for(let y=y1;y<=y2;y++)rf.push(rc[y-c.y1]/(b-a));
       let s1=1e9,s2=-1e9,d1=1e9,d2=-1e9,TL,BR,BL,TR;
       for(let y=y1;y<=y2;y++)for(let x=a;x<b;x++)if(lab[y*DW+x]===c.id){const q=(y*DW+x)*4;p[q]=255;p[q+1]=95;p[q+2]=162;p[q+3]=120;
         const su=x+y,df=x-y;if(su<s1){s1=su;TL=[x,y]}if(su>s2){s2=su;BR=[x+1,y+1]}if(df<d1){d1=df;BL=[x,y+1]}if(df>d2){d2=df;TR=[x+1,y]}}
-      out.push({x1:a,x2:b,y1,y2:y2+1,px:n,c:[TL,TR,BR,BL]});
+      out.push({x1:a,x2:b,y1,y2:y2+1,px:n,c:[TL,TR,BR,BL],rf});
     }
   }
   mx.putImageData(img,0,0);
@@ -325,39 +341,66 @@ function quadOf(pts){
   const by=f=>pts.reduce((b,p)=>f(p)>f(b)?p:b);
   return[by(p=>-(p[0]+p[1])),by(p=>p[0]-p[1]),by(p=>p[0]+p[1]),by(p=>-(p[0]-p[1]))];
 }
+/* vodorovné spáry mezi přepravkami ve stohu: tenké řádky, kde maska skoro chybí přes celou šířku */
+function crateSeams(rf){
+  const n=rf.length;if(n<8)return 0;
+  const srt=[...rf].sort((p,q)=>p-q),lim=srt[n>>1]*0.55,maxRun=Math.max(2,Math.round(n*0.12)),edge=Math.round(n*0.12);
+  let cnt=0,st=-1,last=0;
+  for(let y=0;y<=n;y++){
+    const low=y<n&&rf[y]<lim;
+    if(low&&st<0)st=y;
+    if(!low&&st>=0){const mid=(st+y)/2;if(y-st<=maxRun&&st>=edge&&y<=n-edge&&mid-last>=n*0.15){cnt++;last=mid}st=-1}
+  }
+  return cnt;
+}
 function mergeCrates(r){
-  let a=r.map(q=>({...q})),ch=true;
+  let a=r.map(q=>({...q,seams:crateSeams(q.rf||[])})),ch=true;
   while(ch){ch=false;
     outer:for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){
       const p=a[i],q=a[j],ox=Math.min(p.x2,q.x2)-Math.max(p.x1,q.x1),mw=Math.min(p.x2-p.x1,q.x2-q.x1);
       const gy=Math.max(p.y1,q.y1)-Math.min(p.y2,q.y2);
-      if(ox>=0.6*mw&&gy<=3){a[i]={x1:Math.min(p.x1,q.x1),x2:Math.max(p.x2,q.x2),y1:Math.min(p.y1,q.y1),y2:Math.max(p.y2,q.y2),px:p.px+q.px,c:quadOf([...(p.c||[]),...(q.c||[])])};a.splice(j,1);ch=true;break outer}
+      if(ox>=0.6*mw&&gy<=3){a[i]={x1:Math.min(p.x1,q.x1),x2:Math.max(p.x2,q.x2),y1:Math.min(p.y1,q.y1),y2:Math.max(p.y2,q.y2),px:p.px+q.px,seams:p.seams+q.seams+1,c:quadOf([...(p.c||[]),...(q.c||[])])};a.splice(j,1);ch=true;break outer}
     }}
   return a;
 }
+/* strana přepravky: šířka / výška jednoho kusu (600/200 a 400/200) */
+const SIDES={long:{r:3,face:'delší bok',ref:600,dims:'600 × 200'},short:{r:2,face:'kratší bok',ref:400,dims:'400 × 200'}};
+let crateSide='auto';
+const median=a=>{const b=[...a].sort((p,q)=>p-q);return b.length?b[b.length>>1]:0};
 function crateInfo(q){
   let w=q.x2-q.x1,h=q.y2-q.y1;
   if(q.c){const L=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);w=(L(q.c[0],q.c[1])+L(q.c[3],q.c[2]))/2;h=(L(q.c[0],q.c[3])+L(q.c[1],q.c[2]))/2}
   const a=w/Math.max(1,h);
-  if(a>=2.5)return{n:1,face:'delší bok',ref:600,dims:'600 × 200'};
-  if(a>=1.75)return{n:1,face:'kratší bok',ref:400,dims:'400 × 200'};
-  if(a>=1.2)return{n:1,face:'shora',ref:600,dims:'600 × 400'};
-  return{n:Math.max(2,Math.round(3*h/w)),face:'stoh',ref:600,dims:''};
+  const res=(side,n)=>{const S=SIDES[side];return n>1?{n,face:'stoh',side:S.face,ref:S.ref,dims:''}:{n:1,face:S.face,side:S.face,ref:S.ref,dims:S.dims}};
+  /* stranu zvolil uživatel: počet kusů plyne přímo z poměru stran */
+  if(crateSide!=='auto')return res(crateSide,Math.max(1,Math.round(SIDES[crateSide].r/a)));
+  /* automaticky: poměr stran sám nestačí (stoh 2 ks z delšího boku = 1 ks shora, 600 × 400),
+     proto rozhoduje počet nalezených spár mezi kusy */
+  const ev=Math.round(q.sh?median(q.sh):(q.seams||0))+1;
+  if(ev>1){
+    const hyp=['long','short'].map(sd=>{const n=Math.max(1,Math.round(SIDES[sd].r/a));return{sd,n,err:Math.abs(Math.log(a*n/SIDES[sd].r))}});
+    hyp.sort((p,r)=>Math.abs(p.n-ev)-Math.abs(r.n-ev)||p.err-r.err);
+    return res(hyp[0].sd,Math.max(2,hyp[0].n));
+  }
+  if(a>=2.5)return res('long',1);
+  if(a>=1.75)return res('short',1);
+  if(a>=1.2)return{n:1,face:'shora',side:'shora',ref:600,dims:'600 × 400'};
+  return res('long',Math.max(2,Math.round(3/a)));
 }
 const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
 function applyShapes(r,dw,dh){
   if(mode==='crates')r=mergeCrates(r);
   const f=W/dw,fy=H/dh;
-  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
+  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
     det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1),oy=Math.min(t.y2,q.y2)-Math.max(t.y1,q.y1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&oy>0&&dc<bd){bd=dc;best=i}});
-    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.hits++;t.miss=0}
+    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();t.hits++;t.miss=0}
     else t.miss++;
   }
-  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,hits:1,miss:0})});
+  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,sh:[q.seams],hits:1,miss:0})});
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
   const n_=mode==='crates'?crateTotal():pillars.length,word=mode==='crates'?(n_===1?'přepravka':n_>=2&&n_<=4?'přepravky':'přepravek'):mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
@@ -628,7 +671,7 @@ function list(){
   }else if(mode==='crates'){
     $('#listTitle').textContent='Přepravky E2';
     h=pillars.length?pillars.map((q,i)=>{const ci=crateInfo(q),dc=fK*Math.max(W,H)*ci.ref/((q.x2-q.x1)*10);
-      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks`:ci.face+' <small>'+ci.dims+' mm</small>'} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
+      return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
       +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
   }else if(mode==='cols'||mode==='poles'){
@@ -639,9 +682,12 @@ function list(){
     }).join(''):(mode==='poles'?'<li style="color:var(--mut)">Žádný sloup nenalezen.</li>':'<li style="color:var(--mut)">Žádná sedačka nenalezena.</li>');
   }else{
     $('#listTitle').textContent='Naměřeno';
-    h=lines.length?lines.map(([a,b],i)=>{
+    const na=archived.length;
+    h=na||lines.length?archived.map((q,i)=>
+      `<li style="opacity:.7"><span class="n">${i+1}.</span><span class="v">${fmt(q.mm)} mm <small>= ${fmt(q.mm/10,2)} cm · předchozí kalibrace ${q.cal}</small></span><button data-a="${i}" aria-label="Smazat měření ${i+1}">✕</button></li>`).join('')
+      +lines.map(([a,b],i)=>{
       const mm=dist(a,b)*k;
-      return `<li><span class="n">${i+1}.</span><span class="v">${k?fmt(mm)+' mm':'?'} <small>${k?'= '+fmt(mm/10,2)+' cm':''}</small></span><button data-i="${i}" aria-label="Smazat měření ${i+1}">✕</button></li>`;
+      return `<li><span class="n">${na+i+1}.</span><span class="v">${k?fmt(mm)+' mm':'?'} <small>${k?'= '+fmt(mm/10,2)+' cm':''}</small></span><button data-i="${i}" aria-label="Smazat měření ${na+i+1}">✕</button></li>`;
     }).join(''):'<li style="color:var(--mut)">Zatím nic. Po kalibraci ťukni na dva body.</li>';
   }
   if(h!==lastList){$('#list').innerHTML=h;lastList=h}
@@ -679,7 +725,7 @@ cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);
   let h=hit(p);
   if(!h){
-    if(mode==='cal'){if(ref.length>=2)ref=[];ref.push(p);h=p}
+    if(mode==='cal'){if(ref.length>=2){archiveLines();ref=[]}ref.push(p);h=p}
     else{
       if(!mmPerPx()){hint();return}
       if(!pend){pend=p;h=p}else{lines.push([pend,p]);pend=null;h=p}
@@ -736,7 +782,7 @@ $('#bStart').onclick=start;
 $('#bCrateCal').onclick=()=>{
   const c=pillars.filter(q=>crateInfo(q).n===1).sort((p,q)=>(q.x2-q.x1)-(p.x2-p.x1))[0];
   if(!c){$('#hint').textContent='Nevidím samostatnou přepravku. Namiř na jednu celou přepravku a zkus to znovu.';return}
-  const ci=crateInfo(c);ref=[{x:c.x1,y:c.y2},{x:c.x2,y:c.y2}];
+  const ci=crateInfo(c);archiveLines();ref=[{x:c.x1,y:c.y2},{x:c.x2,y:c.y2}];
   $('#refSel').value=String(ci.ref);try{localStorage.setItem('refSel',String(ci.ref))}catch(e){}
   $('#hint').textContent=`Zkalibrováno podle přepravky (${ci.face}, ${ci.ref} mm). Platí pro věci ve stejné vzdálenosti.`;list();
 };
@@ -758,14 +804,19 @@ $('#mStairs').onclick=()=>setMode('stairs');
 $('#mCrates').onclick=()=>setMode('crates');
 $('#mPoles').onclick=()=>setMode('poles');
 $('#cAuto').onclick=()=>setColMode('auto');
+for(const [id,v] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+id).onclick=()=>{
+  crateSide=v;for(const [j,w] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+j).setAttribute('aria-pressed',v===w);
+  try{localStorage.setItem('crateSide',v)}catch(e){}list();
+};
+try{const v=localStorage.getItem('crateSide');if(v==='long'||v==='short')$('#'+(v==='long'?'sLong':'sShort')).click()}catch(e){}
 $('#cColor').onclick=()=>setColMode('color');
 try{const v=localStorage.getItem('refSel');if(v&&[...$('#refSel').options].some(o=>o.value===v))$('#refSel').value=v;$('#own').style.display=$('#refSel').value==='own'?'flex':'none'}catch(e){}
 $('#refSel').onchange=()=>{try{localStorage.setItem('refSel',$('#refSel').value)}catch(e){}$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
 $('#ownMm').oninput=()=>{list();hint()};
-$('#list').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){lines.splice(+b.dataset.i,1);list()}};
+$('#list').onclick=e=>{const b=e.target.closest('button[data-i],button[data-a]');if(!b)return;if(b.dataset.a!==undefined)archived.splice(+b.dataset.a,1);else lines.splice(+b.dataset.i,1);list()};
 $('#bUndo').onclick=()=>{if(pend)pend=null;else if(lines.length)lines.pop();else if(ref.length)ref.pop();if(mode==='meas'&&!mmPerPx())setMode('cal');list();hint()};
-$('#bClear').onclick=()=>{lines=[];pend=null;list();hint()};
-$('#bReset').onclick=()=>{ref=[];pend=null;setMode('cal')};
+$('#bClear').onclick=()=>{lines=[];archived=[];pend=null;list();hint()};
+$('#bReset').onclick=()=>{archiveLines();ref=[];setMode('cal')};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running&&video.paused)video.play().catch(()=>{})});
 const ro=new ResizeObserver(fit);ro.observe($('#wrap'));
 list();hint();
