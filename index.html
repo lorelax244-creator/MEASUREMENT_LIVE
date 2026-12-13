@@ -373,7 +373,7 @@ function crateInfo(q){
   const a=w/Math.max(1,h);
   const res=(side,n)=>{const S=SIDES[side];return n>1?{n,face:'stoh',side:S.face,ref:S.ref,dims:''}:{n:1,face:S.face,side:S.face,ref:S.ref,dims:S.dims}};
   /* jedna zaměřená přepravka: strana podle skutečného poměru dopočítaného z perspektivy */
-  if(q.asp&&crateSide==='auto'){const e=q.holes>=5?{side:'long',exp:E2.L/E2.SH}:e2Side(q.asp);return{...res(e.side,1),asp:q.asp,exp:e.exp}}
+  if(q.asp&&crateSide==='auto'){const e=q.holes>=5?{side:'long',exp:E2.L/E2.SH}:e2Side(q.asp);return{...res(e.side,1),asp:q.asp,exp:e.exp,cut:!!(q.cut&&q.cut.some(Boolean))}}
   if(q.cut&&q.cut.some(Boolean))return{...res(crateSide==='short'?'short':'long',1),cut:true};
   if(q.asp)return{...res(crateSide,1),asp:q.asp,exp:SIDES[crateSide].ref/E2.SH};
   /* stranu zvolil uživatel: počet kusů plyne přímo z poměru stran */
@@ -436,6 +436,7 @@ ${detSeats}
 ${detStairsE}
 ${detOneCrate}
 ${snapQuad}
+${e2Fit}
 ${quadGeom}
 ${e2Side}
 const E2=${JSON.stringify(E2)};
@@ -579,7 +580,18 @@ function detOneCrate(d,DW,DH,lk,fk){
   }
   if(!best)return[];
   const f=(fk||0.751)*Math.max(DW,DH),sq=snapQuad(best.c,gx,gy,DW,DH,f,best.cnt>=5?'long':null);best.c=sq.c;
-  const gm=sq.cut.some(Boolean)?null:quadGeom(best.c,DW/2,DH/2,f);
+  /* poměr změřený z hran ve snímku (před dopočtem z rozměrů E2) – pro porovnání s E2 */
+  const meas=sq.cut.some(Boolean)?null:quadGeom(sq.c,DW/2,DH/2,f);
+  if(!(sq.cut[0]&&sq.cut[1])){const g0=meas,lm=best.cnt>=5||!g0||e2Side(g0.asp).side==='long'?E2.L:E2.W,ef=e2Fit(sq.c,gx,gy,DW,DH,f,lm,sq.cut);if(ef){best.c=ef;best.full=true}}
+  /* dopočtený bok může pokračovat mimo fotku: rohy se posunou po horní a dolní hraně na okraj záběru */
+  if(best.full){
+    const clip=(p,q)=>{let t=0;const dx=q[0]-p[0],dy=q[1]-p[1];
+      for(const [d,v,lo,hi] of [[dx,p[0],0,DW-1],[dy,p[1],0,DH-1]]){if(v<lo&&d)t=Math.max(t,(lo-v)/d);if(v>hi&&d)t=Math.max(t,(hi-v)/d)}
+      return t>0&&t<1?[[p[0]+dx*t,p[1]+dy*t],true]:[p,false]};
+    const [c0,k0]=clip(best.c[0],best.c[1]),[c1,k1]=clip(best.c[1],best.c[0]),[c3,k3]=clip(best.c[3],best.c[2]),[c2,k2]=clip(best.c[2],best.c[3]);
+    best.c=[c0,c1,c2,c3];sq.cut=[sq.cut[0]||k0,sq.cut[1]||k1,sq.cut[2]||k2,sq.cut[3]||k3];
+  }
+  const gm=meas;
   const xs=best.c.map(p=>p[0]),ys=best.c.map(p=>p[1]);
   const x1=Math.min(...xs),x2=Math.max(...xs),y1=Math.min(...ys),y2=Math.max(...ys);
   return[{x1,x2,y1,y2,px:(x2-x1)*(y2-y1),c:best.c,cut:sq.cut,holes:best.cnt,asp:gm?gm.asp:0,cos:gm?gm.cos:0}];
@@ -607,6 +619,50 @@ function e2Side(asp){
 /* doladění rohů: pro každou stranu obrysu se najde několik kandidátních skutečných hran poblíž,
    pak se vybere kombinace, která má souvislé hrany a zároveň nejlépe odpovídá skutečnému boku E2
    (poměr 600:189 nebo 400:189 a pravé úhly v prostoru). Rohy jsou průsečíky stran. */
+/* rohy dopočítané z rozměrů E2: horní hrana a jedno čelo jsou ze snímku spolehlivé (ostré hrany).
+   Zbytek boku se nehledá v obraze, ale dopočítá prostorově: bok je obdélník délky E2.L (nebo E2.W)
+   a výšky E2.SH (výška ve stohu 189 mm). Z ohniskové vzdálenosti a úhlu kamery se spočítá, kam se
+   na fotce promítne druhé čelo a spodní hrana. Volná zůstává jen vzdálenost a natočení boku,
+   ty se vyberou tak, aby dopočtená spodní hrana a čelo co nejlépe ležely na hranách ve snímku. */
+function e2Fit(C,gx,gy,DW,DH,f,lenMM,cut){
+  const cx=DW/2,cy=DH/2,ray=p=>[(p[0]-cx)/f,(p[1]-cy)/f,1];
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const nrm=a=>{const n=Math.hypot(...a);return n?mul(a,1/n):a},proj=P=>[cx+f*P[0]/P[2],cy+f*P[1]/P[2]];
+  const frac=(p,q)=>{const L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<3)return 0;const ux=(q[0]-p[0])/L,uy=(q[1]-p[1])/L,nx=-uy,ny=ux;let n=0,hit=0;
+    for(let t=L*0.1;t<=L*0.9;t+=1){const x=Math.round(p[0]+ux*t),y=Math.round(p[1]+uy*t);if(x<1||y<1||x>=DW-1||y>=DH-1)continue;const i=y*DW+x;n++;if(Math.abs(gx[i]*nx+gy[i]*ny)>12)hit++}
+    return n<L*0.3?0:hit/n};
+  const L0=Math.hypot(C[1][0]-C[0][0],C[1][1]-C[0][1]),tx=(C[1][0]-C[0][0])/L0,ty=(C[1][1]-C[0][1])/L0;
+  let best=null,bs=-1e9;
+  /* kotva: pravé čelo (rohy 1,2) nebo levé (rohy 0,3); uříznuté čelo kotvou být nemůže */
+  for(const right of [true,false]){
+    if(right?cut[1]||cut[2]:cut[0]||cut[3])continue;
+    const A=right?C[1]:C[0],Ab=right?C[2]:C[3],O=right?C[0]:C[1];
+    const nE=cross(ray(A),ray(Ab));           // rovina kotevního čela
+    const Z0=f*lenMM/L0;
+    for(let zk=0.5;zk<=2.0;zk*=1.03){
+      const A3=mul(ray(A),Z0*zk);
+      for(let dt=-0.35;dt<=0.35;dt+=0.01){
+        const Oi=[O[0]+tx*dt*L0,O[1]+ty*dt*L0],r=ray(Oi);
+        /* druhý horní roh: na paprsku r ve vzdálenosti lenMM od kotvy */
+        const b=-2*dot(r,A3),c=dot(A3,A3)-lenMM*lenMM,disc=b*b-4*dot(r,r)*c;if(disc<0)continue;
+        for(const sg of [1,-1]){
+          const mu=(-b+sg*Math.sqrt(disc))/(2*dot(r,r));if(mu<=0)continue;
+          const O3=mul(r,mu),dh=nrm(sub(O3,A3));
+          let v=nrm(cross(nE,dh));const pv=proj(add(A3,mul(v,10)));if((pv[0]-A[0])*(Ab[0]-A[0])+(pv[1]-A[1])*(Ab[1]-A[1])<0)v=mul(v,-1);
+          const Ab3=add(A3,mul(v,E2.SH)),Ob3=add(O3,mul(v,E2.SH));if(Ab3[2]<=0||Ob3[2]<=0)continue;
+          const pAb=proj(Ab3),pOb=proj(Ob3);
+          /* úhel kamery: spodní hrana smí být od horní odkloněná nejvýš o 3° (bok je nízký, perspektiva malá) */
+          if(Math.hypot(pAb[0]-A[0],pAb[1]-A[1])<0.12*L0||Math.hypot(pOb[0]-Oi[0],pOb[1]-Oi[1])<0.12*L0)continue;
+          {const bx=pOb[0]-pAb[0],by=pOb[1]-pAb[1],bl=Math.hypot(bx,by);if(!bl||Math.abs(bx/bl*ty-by/bl*tx)>Math.sin(3*Math.PI/180))continue}
+          const sc=frac(pAb,pOb)+frac(Oi,pOb)+0.5*frac(A,pAb)-0.3*Math.abs(dt);
+          if(sc>bs){bs=sc;best=right?[Oi,A,pAb,pOb]:[A,Oi,pOb,pAb]}
+        }
+      }
+    }
+  }
+  return best;
+}
 /* hint 'long': v řadě je aspoň 5 otvorů (úchyt + štěrbiny), takový je jen delší bok E2 */
 function snapQuad(C,gx,gy,DW,DH,f,hint){
   const T=12,cand=[];
