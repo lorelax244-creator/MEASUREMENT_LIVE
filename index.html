@@ -62,6 +62,12 @@ h2{font-size:20px;margin:12px 0 8px}
 #sum{font-size:44px;font-weight:800;color:#5be37a;line-height:1;margin:2px 0 6px;overflow-wrap:anywhere}
 #sum small{font-size:16px;color:var(--mut);font-weight:400}
 #numStat{color:var(--mut);font-size:14px;margin:0}
+.seg button.h[aria-pressed=true]{border-color:#ffa94d;color:#ffa94d}
+#handPanel{display:none;margin:4px 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--pan)}
+#handOut{font-size:40px;font-weight:800;color:#ffa94d;line-height:1.15;margin:2px 0 6px}
+#handOut small{font-size:18px;color:var(--ink);font-weight:600}
+#handStat{color:var(--mut);font-size:14px;margin:0}
+#list .v.h{color:#ffa94d;font-size:18px}
 #list .n{color:var(--mut);font-size:13px;width:2.2em}
 #list small{color:var(--mut);font-size:15px;font-weight:400}
 ul.tips{padding-left:20px;color:var(--mut);margin:0}
@@ -71,7 +77,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 3.3</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 3.4</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -100,12 +106,18 @@ ul.tips li{margin:4px 0}
   <button id="mStairs" class="c" aria-pressed="false">5 · Schody</button>
   <button id="mPoles" class="c" aria-pressed="false">6 · Sloupy</button>
   <button id="mNums" class="g" aria-pressed="false">7 · Součet čísel</button>
+  <button id="mHand" class="h" aria-pressed="false">8 · Ruka</button>
 </div>
 <p id="hint"></p>
 
 <div id="numPanel" aria-live="polite">
   <div id="sum"><small>Součet</small><br>0</div>
   <p id="numStat"></p>
+</div>
+
+<div id="handPanel" aria-live="polite">
+  <div id="handOut"><small>Ruka</small><br>Žádná ruka</div>
+  <p id="handStat"></p>
 </div>
 
 <div id="colPanel">
@@ -189,6 +201,9 @@ ul.tips li{margin:4px 0}
     <li>Sčítají se jen cifry přibližně stejné velikosti jako většina čísel na papíře. Čte se jen tmavé písmo na světlém papíře, takže stůl, dřevo, dlouhé čáry a okraj papíru se ignorují. Na umístění čísla na papíře nezáleží.</li>
     <li>Zkontroluj přečtená čísla nad rámečky. Nejistá číslice je v seznamu označená otazníkem.</li>
     <li>Čtení číslic běží přímo v telefonu, obraz se nikam neodesílá.</li>
+    <li>Ruka: hotový model ruky (MediaPipe od Googlu) najde až dvě ruce a na každé 21 bodů. Ukáže kostru, levou nebo pravou ruku, počet zvednutých prstů a gesto (✊ ✋ ✌ ☝ 👍 👎 👌 🤘 🤟 🤙). Model se poprvé stahuje asi 23 MB, pak běží v telefonu bez internetu.</li>
+    <li>Zvednutým ukazováčkem (☝) kreslíš do vzduchu, čára za 3 sekundy zmizí. Palcem a ukazováčkem (🤏) ukážeš mezeru a aplikace ji změří.</li>
+    <li>Rozměry ruky bez kalibrace jsou odhad z 3D modelu (znak ≈). Po kalibraci se měří podle obrazu, ruka ale musí být ve stejné vzdálenosti od objektivu jako reference.</li>
   </ul>
 </section>
 
@@ -231,24 +246,26 @@ function hint(){
   else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
+  else if(mode==='hand')h='Ukaž do kamery ruku (klidně obě). Kostru, zvednuté prsty a gesto ukážu živě. Zvednutým ukazováčkem kreslíš do vzduchu, palcem a ukazováčkem (🤏) měříš mezeru mezi nimi.';
   else if(!mmPerPx())h='Nejdřív dokonči kalibraci.';
   else h=pend?'Ťukni na <b>druhý</b> bod měření.':'Ťukni na <b>první</b> bod měření.';
   $('#hint').innerHTML=h;
 }
 function setMode(m){
   mode=m;
-  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles'],['mNums','nums']])$('#'+id).setAttribute('aria-pressed',m===v);
+  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles'],['mNums','nums'],['mHand','hand']])$('#'+id).setAttribute('aria-pressed',m===v);
   const det=m==='cols'||m==='stairs'||m==='poles'||m==='crates';
   $('#colPanel').style.display=det?'block':'none';
   $('#numPanel').style.display=m==='nums'?'block':'none';
+  $('#handPanel').style.display=m==='hand'?'block':'none';hands=[];trail=[];handKey=-1;if(m==='hand')loadHand();
   nums=[];numOff=[];numKey=-1;if(m==='nums')loadOcr();
   $('#cRow').style.display=m==='cols'?'flex':'none';
   $('#crRow').style.display=m==='crates'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
   $('#sensLbl').textContent=m==='cols'||m==='crates'?'Tolerance barvy':'Citlivost';
   $('#bCrateCal').style.display=m==='crates'?'block':'none';
-  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky',nums:'Součet čísel'}[m];
-  $('#fsCount').classList.toggle('on',det||m==='nums');
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky',nums:'Součet čísel',hand:'Ruka'}[m];
+  $('#fsCount').classList.toggle('on',det||m==='nums'||m==='hand');
   pillars=[];tracks=[];hasMask=false;steps=[];stepHist=[];lockPt=null;
   $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů',crates:'přepravek'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';if(m==='nums')showSum();
   pend=null;hint();list();
@@ -1512,6 +1529,121 @@ function drawPillars(){
     if(mm)tag(fmt(q.area*mm*mm/100,0)+' cm²',x+w/2,y+h/2,'#ff5fa2');
   });
 }
+/* ---------- režim 8 · Ruka ----------
+   Hotový model ruky MediaPipe Hand Landmarker (Google, licence Apache 2.0): 21 bodů na každé ruce, až 2 ruce.
+   Knihovna, WebAssembly i model leží přímo v repu ve složce ruka/, nic se nestahuje z cizího serveru a obraz se nikam neodesílá. */
+let hl=null,hlLoad=null,hlDev='',hands=[],handTs=0,handVT=-1,handKey=-1,handN=0,handFpsT=0,handFps=0,trail=[];
+const HAND_BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const FING=['palec','ukazováček','prostředníček','prsteníček','malíček'],FCOL=['#ffa94d','#ffd23f','#5be37a','#3fd0e0','#c792ff'];
+const PALM=new Set(['0-5','5-9','9-13','13-17','0-17']),boneCol=(a,b)=>PALM.has(a+'-'+b)?'#eef4f2':FCOL[Math.floor((b-1)/4)];
+function handStat(t){const el=$('#handStat');if(el.textContent!==t)el.textContent=t}
+function loadHand(){
+  if(hl||hlLoad)return hlLoad;
+  handStat('Načítám model ruky (asi 23 MB, jen poprvé, pak je v telefonu uložený)…');
+  const base=new URL('ruka/',location.href).href,v='?v=3.4';
+  hlLoad=import(base+'vision_bundle.mjs'+v).then(async m=>{
+    const fs={wasmLoaderPath:base+'vision_wasm_internal.js'+v,wasmBinaryPath:base+'vision_wasm_internal.wasm'+v};
+    const opt=d=>({baseOptions:{modelAssetPath:base+'hand_landmarker.task'+v,delegate:d},runningMode:'VIDEO',numHands:2,
+      minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
+    try{hl=await m.HandLandmarker.createFromOptions(fs,opt('GPU'));hlDev='grafický čip'}
+    catch(e){console.warn('Ruka: GPU nejde, zkouším procesor',e);hl=await m.HandLandmarker.createFromOptions(fs,opt('CPU'));hlDev='procesor'}
+    handStat('Model ruky je připravený ('+hlDev+'). Ukaž ruku do kamery.');
+  }).catch(e=>{hl=null;hlLoad=null;console.error(e);
+    handStat('Model ruky se nepodařilo načíst ('+(e&&e.message||e)+'). Zkontroluj internet a přepni na režim Ruka znovu.')});
+  return hlLoad;
+}
+const v3=(a,b)=>[b.x-a.x,b.y-a.y,b.z-a.z],n3=v=>Math.hypot(v[0],v[1],v[2]),d3=(a,b)=>n3(v3(a,b));
+const cos3=(u,v)=>(u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/(n3(u)*n3(v)||1);
+/* které prsty jsou natažené – počítá se ve 3D (souřadnice modelu v metrech), takže nezáleží na natočení ruky */
+function fingersUp(w){
+  const up=[];
+  for(let f=1;f<5;f++){const m=4*f+1,p=m+1,d=m+2,t=m+3;
+    up[f]=cos3(v3(w[m],w[p]),v3(w[p],w[t]))>.55&&cos3(v3(w[p],w[d]),v3(w[d],w[t]))>.5&&d3(w[0],w[t])>d3(w[0],w[p])*1.12}
+  up[0]=cos3(v3(w[2],w[3]),v3(w[3],w[4]))>.85&&d3(w[4],w[17])>d3(w[3],w[17])*.95;
+  return up;
+}
+function gesture(up,l,w){
+  const n=up.filter(Boolean).length,key=up.map(b=>b?1:0).join(''),palm=d3(w[0],w[9]);
+  if(d3(w[4],w[8])<palm*.22&&!up[1]&&up[2]&&up[3]&&up[4])return['👌','OK'];
+  if(n===0)return['✊','pěst'];
+  if(key==='10000'){const ys=l.map(p=>p.y),hy=Math.max(...ys)-Math.min(...ys);/* palec nahoru = špička palce je nejvýš z celé ruky */
+    return l[4].y<=Math.min(...ys)+hy*.05?['👍','palec nahoru']:l[4].y>=Math.max(...ys)-hy*.05?['👎','palec dolů']:['👍','palec do strany']}
+  if(key==='01000')return['☝','ukazováček – kreslím']; 
+  if(key==='01100')return['✌','vítězství'];
+  if(key==='11000')return['🤏','špetka – měřím'];
+  if(key==='01001')return['🤘','rock'];
+  if(key==='11001')return['🤟','miluju tě'];
+  if(key==='10001')return['🤙','zavolej mi'];
+  if(n===5)return['✋','otevřená dlaň'];
+  return['🖐',n+' '+(n===1?'prst':n<5?'prsty':'prstů')];
+}
+const cz=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
+function handTick(t){
+  if(!hl){if(!hlLoad)loadHand();return}
+  const el=src();
+  if(frozen){if(handKey===freezeNo)return;handKey=freezeNo}
+  else{if(video.currentTime===handVT)return;handVT=video.currentTime;handKey=-1}
+  handTs=Math.max(handTs+1,Math.round(t));
+  let r;
+  try{r=hl.detectForVideo(el,handTs)}catch(e){console.error(e);handStat('Chyba modelu ruky: '+(e&&e.message||e));return}
+  hands=(r.landmarks||[]).map((lm,i)=>{
+    const l=lm.map(p=>({x:p.x*W,y:p.y*H})),w=r.worldLandmarks[i],up=fingersUp(w);
+    const hc=(r.handedness[i]||r.handednesses?.[i]||[])[0]||{};
+    /* obraz z kamery se nezrcadlí; ověřeno na testovacích fotkách, že model pak stranu vrací správně */
+    const side=hc.categoryName==='Left'?'levá':hc.categoryName==='Right'?'pravá':'?';
+    return{l,w,up,side,sc:hc.score||0,g:gesture(up,l,w)};
+  }).sort((a,b)=>a.l[0].x-b.l[0].x);
+  handN++;if(t-handFpsT>1000){handFps=handN*1000/(t-handFpsT);handN=0;handFpsT=t}
+  const now=performance.now();
+  for(const h of hands)if(h.g[1].startsWith('ukazováček')){const p=h.l[8],q=trail[trail.length-1];
+    trail.push({x:p.x,y:p.y,t:now,br:!q||now-q.t>500||Math.hypot(p.x-q.x,p.y-q.y)>Math.max(W,H)*.15})}
+  trail=trail.filter(p=>now-p.t<3000);
+  handStat(frozen?'Zmrazený snímek: ruka změřená na zastaveném obraze.':`Model běží v telefonu (${hlDev}) · ${fmt(handFps,0)} snímků/s`);
+  showHands();
+}
+/* vzdálenost dvou bodů ruky v mm: s kalibrací podle obrazu (platí ve vzdálenosti reference), jinak odhad z 3D modelu ruky */
+function handMM(h,a,b){const k=mmPerPx();return k?{mm:dist(h.l[a],h.l[b])*k,est:false}:{mm:d3(h.w[a],h.w[b])*1000,est:true}}
+const cmTxt=m=>fmt(m.mm/10,1)+' cm'+(m.est?' ≈':'');
+function showHands(){
+  const n=hands.length;
+  const html=n?hands.map(h=>`${h.g[0]} <small>${h.side==='?'?'ruka':h.side} · ${h.g[1]}</small>`).join('<br>')
+    :'<small>Ruka</small><br>Žádná ruka';
+  const el=$('#handOut');if(el.innerHTML!==html)el.innerHTML=html;
+  const fc=n?hands.map(h=>h.g[0]+' '+h.up.filter(Boolean).length).join('  '):'';
+  if($('#fsCount').textContent!==fc)$('#fsCount').textContent=fc;
+  list();
+}
+function drawHands(){
+  const k=s*dpr,now=performance.now();
+  /* stopa ukazováčku (kreslení ve vzduchu) */
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(let i=1;i<trail.length;i++){const p=trail[i],q=trail[i-1];if(p.br)continue;
+    const a=Math.max(0,1-(now-p.t)/3000);ctx.strokeStyle=`rgba(255,210,63,${a})`;ctx.lineWidth=7*dpr;
+    ctx.beginPath();ctx.moveTo(q.x*k,q.y*k);ctx.lineTo(p.x*k,p.y*k);ctx.stroke()}
+  for(const h of hands){
+    const L=h.l.map(p=>({x:p.x*k,y:p.y*k}));
+    for(const [a,b] of HAND_BONES){ctx.strokeStyle='#000a';ctx.lineWidth=8*dpr;ctx.beginPath();ctx.moveTo(L[a].x,L[a].y);ctx.lineTo(L[b].x,L[b].y);ctx.stroke()}
+    for(const [a,b] of HAND_BONES){ctx.strokeStyle=boneCol(a,b);ctx.lineWidth=4*dpr;ctx.beginPath();ctx.moveTo(L[a].x,L[a].y);ctx.lineTo(L[b].x,L[b].y);ctx.stroke()}
+    L.forEach((p,i)=>{const tip=i%4===0&&i>0,f=i?Math.floor((i-1)/4):-1,on=f>=0&&h.up[f];
+      ctx.beginPath();ctx.arc(p.x,p.y,(tip?7:4)*dpr,0,7);ctx.fillStyle=tip&&on?FCOL[f]:'#eef4f2';ctx.fill();ctx.lineWidth=2*dpr;ctx.strokeStyle='#000';ctx.stroke()});
+    if(h.g[1].startsWith('špetka')){const a=L[4],b=L[8];ctx.setLineDash([6*dpr,5*dpr]);ctx.strokeStyle='#fff';ctx.lineWidth=2*dpr;
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);
+      tag(cmTxt(handMM(h,4,8)),(a.x+b.x)/2,(a.y+b.y)/2-14*dpr,'#fff')}
+    const xs=L.map(p=>p.x),ys=L.map(p=>p.y),top=Math.min(...ys);
+    tag(`${h.g[0]} ${h.side==='?'?'ruka':h.side} · ${h.up.filter(Boolean).length} ${cz(h.up.filter(Boolean).length,'prst','prsty','prstů')}`,(Math.min(...xs)+Math.max(...xs))/2,Math.max(16*dpr,top-18*dpr),'#ffa94d');
+  }
+}
+function handList(){
+  $('#listTitle').textContent='Ruka';
+  if(!hands.length)return'<li style="color:var(--mut)">Žádná ruka v záběru.</li>';
+  const k=mmPerPx();
+  return hands.map((h,i)=>{const n=h.up.filter(Boolean).length,ups=FING.filter((_,f)=>h.up[f]);
+    return `<li><span class="n">${i+1}.</span><span class="v h">${h.g[0]} ${h.side==='?'?'ruka':h.side+' ruka'} · ${h.g[1]}`
+      +` <small>· ${n} ${cz(n,'zvednutý prst','zvednuté prsty','zvednutých prstů')}${ups.length?' ('+ups.join(', ')+')':''}`
+      +` · rozpětí (palec–malíček) ${cmTxt(handMM(h,4,20))} · délka (zápěstí–prostředníček) ${cmTxt(handMM(h,0,12))}`
+      +` · jistota modelu ${fmt(h.sc*100,0)} %</small></span></li>`}).join('')
+    +(k?'':'<li style="color:var(--mut);font-size:14px">Rozměry se znakem ≈ jsou odhad z 3D modelu ruky (předpokládá běžnou velikost ruky). Pro měření podle obrazu udělej kalibraci a drž ruku ve stejné vzdálenosti jako referenci.</li>');
+}
 function draw(t){
   if(!running)return;
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
@@ -1522,6 +1654,7 @@ function draw(t){
     if(mode==='cols'||mode==='poles'||mode==='crates')drawPillars();
     if(mode==='stairs')drawSteps();
     if(mode==='nums'){ocrTick(t);drawNums()}
+    if(mode==='hand'){handTick(t);drawHands()}
     const k=mmPerPx();
     if(mode==='cal'){
       if(ref.length===2)seg(ref[0],ref[1],'#3fd0e0',fmt(refMM())+' mm');
@@ -1560,6 +1693,8 @@ function list(){
       return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'}${ci.cut?' <small>· částečně mimo záběr, roh na okraji fotky</small>':''}${ci.fitmm?` <small>· obrys sedí na kvádr E2 s odchylkou ≈ ${fmt(ci.fitmm,0)} mm</small>`:''}${ci.asp?` <small>· poměr z fotky ${fmt(ci.asp,2)}, E2 ${fmt(ci.exp,2)} (odchylka ${fmt(Math.abs(ci.asp/ci.exp-1)*100,0)} %)</small>`:''} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
       +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
+  }else if(mode==='hand'){
+    h=handList();
   }else if(mode==='nums'){
     $('#listTitle').textContent='Sčítaná čísla';
     const on=nums.filter(q=>!q.off),d=numDec();
@@ -1614,7 +1749,7 @@ cv.addEventListener('pointerdown',e=>{
   const p=toImg(e);
   if(mode==='crates'){lockPt=p;tracks=[];pillars=[];hint();return}
   if(mode==='nums'){tapNum(p);return}
-  if(mode==='stairs'||mode==='poles')return;
+  if(mode==='stairs'||mode==='poles'||mode==='hand')return;
   if(mode==='cols'){pickColor(p);return}
   cv.setPointerCapture(e.pointerId);
   let h=hit(p);
@@ -1644,7 +1779,7 @@ async function toggleFs(){
 }
 $('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
 $('#fsFreeze').onclick=()=>$('#bFreeze').click();
-$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles','nums'];setMode(o[(o.indexOf(mode)+1)%o.length])};
+$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles','nums','hand'];setMode(o[(o.indexOf(mode)+1)%o.length])};
 document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
@@ -1699,6 +1834,7 @@ $('#mStairs').onclick=()=>setMode('stairs');
 $('#mCrates').onclick=()=>setMode('crates');
 $('#mPoles').onclick=()=>setMode('poles');
 $('#mNums').onclick=()=>setMode('nums');
+$('#mHand').onclick=()=>setMode('hand');
 $('#cAuto').onclick=()=>setColMode('auto');
 for(const [id,v] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+id).onclick=()=>{
   crateSide=v;for(const [j,w] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+j).setAttribute('aria-pressed',v===w);
