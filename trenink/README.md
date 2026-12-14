@@ -7,4 +7,6 @@ Data: MNIST (storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz) s au
 + syntetické ručně psané „x“ (`xs.py`) + tištěné číslice, x a + ze systémových písem a ručně psané + (`printed.py`)
 + písmena a otočené číslice jako třída 12 (`other.py`). Vstup se upravuje stejně jako v aplikaci (`prep.py` ↔ `glyphVec`).
 
-Postup: `train.py` → `ones.py` → `xs.py` → `printed.py` → `other.py` → `cnn.py` (jax, CPU) → `exportcnn.py`.
+Johnovy skutečné číslice z jeho fotky (`john.py`, 24 znaků s augmentací) pomáhají hlavně u jedničky s praporkem.
+
+Postup: `train.py` → `ones.py` → `xs.py` → `printed.py` → `other.py` → `john.py` → `cnn.py` (jax, CPU) → `exportcnn.py`.

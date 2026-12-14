@@ -71,7 +71,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.8</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.9</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -184,6 +184,7 @@ ul.tips li{margin:4px 0}
     <li>Telefon můžeš držet na výšku i na šířku a papír může být otočený o 90° i vzhůru nohama. Natočení řádků aplikace pozná sama a napíše ho pod součet. Zmrazený obraz se čte ve všech natočeních, takže je přesnější.</li>
     <li>Číslo, které do součtu nepatří (třeba datum nebo číslo stránky), vyřadíš ťuknutím na jeho rámeček nebo v seznamu. Dalším ťuknutím ho vrátíš.</li>
     <li>Nejlépe čte tmavé číslice na světlém papíře, zblízka a rovně, každý řádek zvlášť s mezerou mezi řádky. Číslice piš oddělené, ať se nedotýkají.</li>
+    <li>Sčítají se jen cifry přibližně stejné velikosti jako většina čísel na papíře. Čte se jen tmavé písmo na světlém papíře, takže stůl, dřevo, dlouhé čáry a okraj papíru se ignorují. Na umístění čísla na papíře nezáleží.</li>
     <li>Zkontroluj přečtená čísla nad rámečky. Nejistá číslice je v seznamu označená otazníkem.</li>
     <li>Čtení číslic běží přímo v telefonu, obraz se nikam neodesílá.</li>
   </ul>
@@ -858,7 +859,7 @@ const oc=document.createElement('canvas'),ox=oc.getContext('2d',{willReadFrequen
 function loadOcr(){
   if(ocr||ocrLoad)return ocrLoad;
   numStat('Načítám čtení číslic…');
-  ocrLoad=fetch('cislice.bin?v=2.8').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()}).then(b=>{
+  ocrLoad=fetch('cislice.bin?v=2.9').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()}).then(b=>{
     let o=4;const L=(nOut,cnt)=>{const f=n=>{const a=new Float32Array(b.slice(o,o+4*n));o+=4*n;return a};
       const sc_=f(nOut),bias=f(nOut),q=new Int8Array(b.slice(o,o+cnt));o+=cnt;
       const w=new Float32Array(cnt);for(let i=0;i<cnt;i++)w[i]=q[i]*sc_[i%nOut];return{w,b:bias}};
@@ -917,16 +918,22 @@ function glyphVec(lab,w,ids,g0,k){
 }
 function readCanvas(){
   const w=oc.width,h=oc.height;
-  const px=ox.getImageData(0,0,w,h).data,N=w*h,g=new Float32Array(N);
-  for(let i=0;i<N;i++)g[i]=.3*px[4*i]+.59*px[4*i+1]+.11*px[4*i+2];
-  /* inkoust = tmavší než okolí (průměr čtverce ±r) */
-  const I=new Float64Array((w+1)*(h+1));
-  for(let y=0;y<h;y++){let rs=0;for(let x=0;x<w;x++){rs+=g[y*w+x];I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+rs}}
+  const px=ox.getImageData(0,0,w,h).data,N=w*h,g=new Float32Array(N),sat=new Float32Array(N);
+  const hist=new Uint32Array(256);
+  for(let i=0;i<N;i++){const r=px[4*i],gg=px[4*i+1],b=px[4*i+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);g[i]=.3*r+.59*gg+.11*b;sat[i]=mx?(mx-mn)/mx:0;hist[g[i]|0]++}
+  /* papír = světlé a málo barevné místo (dřevo stolu je tmavší a oranžové) */
+  let acc=0,p95=255;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=N*.05){p95=v;break}}
+  const I=new Float64Array((w+1)*(h+1)),P=new Float64Array((w+1)*(h+1));
+  for(let y=0;y<h;y++){let rs=0,rp=0;for(let x=0;x<w;x++){const i=y*w+x;rs+=g[i];rp+=g[i]>.55*p95&&sat[i]<.3?1:0;I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+rs;P[(y+1)*(w+1)+x+1]=P[y*(w+1)+x+1]+rp}}
+  /* inkoust = tmavší než okolí (průměr čtverce ±r) a okolí je převážně papír */
   const R=Math.max(8,Math.round(Math.max(w,h)/40)),ink=new Uint8Array(N);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const x0=Math.max(0,x-R),x1=Math.min(w,x+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1);
-    const mean=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/((x1-x0)*(y1-y0));
-    if(g[y*w+x]<mean*.85)ink[y*w+x]=1;
+    const x0=Math.max(0,x-R),x1=Math.min(w,x+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1),ar=(x1-x0)*(y1-y0);
+    const mean=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/ar;
+    const i_=y*w+x,r_=px[4*i_],g_=px[4*i_+1],b_=px[4*i_+2];
+    /* hnědé a oranžové (dřevo, okraj stolu u papíru) není inkoust */
+    if(sat[i_]>.3&&r_>g_&&g_>b_)continue;
+    if(g[y*w+x]<mean*.85&&(P[y1*(w+1)+x1]-P[y0*(w+1)+x1]-P[y1*(w+1)+x0]+P[y0*(w+1)+x0])>.6*ar)ink[y*w+x]=1;
   }
   /* uzavření 3×3: spojí přerušené tenké tahy */
   const dil=new Uint8Array(N),cl=new Uint8Array(N);
@@ -944,7 +951,14 @@ function readCanvas(){
   }
   /* rámeček kolem jiných znaků se zahodí; čísla v rámečku (třeba 3500) se nesčítají */
   const inside=(c,d)=>d!==c&&c.x1<=d.x1&&c.x2>=d.x2&&c.y1<=d.y1&&c.y2>=d.y2,frames=comps.filter(c=>comps.some(d=>inside(c,d)));
-  const cs=comps.filter(c=>!frames.includes(c)&&!frames.some(f=>inside(f,c)));
+  let cs=comps.filter(c=>!frames.includes(c)&&!frames.some(f=>inside(f,c)));
+  /* dlouhé čáry (okraj sešitu, linka) a velké skvrny: mnohem větší než typický znak */
+  const hs_=cs.map(c=>c.y2-c.y1).sort((a,b)=>a-b),medH=hs_.length?hs_[hs_.length>>1]:0;
+  if(medH)cs=cs.filter(c=>Math.max(c.x2-c.x1,c.y2-c.y1)<=4*medH);
+  /* znak musí ležet na papíře: okolí znaku je skoro celé papír (hrana papíru u stolu se nepočítá) */
+  cs=cs.filter(c=>{const m=Math.round(.5*(c.y2-c.y1)),x0=Math.max(0,c.x1-m),x1=Math.min(w,c.x2+m),y0=Math.max(0,c.y1-m),y1=Math.min(h,c.y2+m);
+    const ar=(x1-x0)*(y1-y0),pa=P[y1*(w+1)+x1]-P[y0*(w+1)+x1]-P[y1*(w+1)+x0]+P[y0*(w+1)+x0],own=c.a;
+    return pa>=.8*(ar-own)});
   /* řádky: znaky se řetězí zleva doprava, i když je papír trochu natočený */
   const lines=[];
   for(const c of cs.sort((a,b)=>a.x1-b.x1)){
@@ -987,6 +1001,7 @@ function readCanvas(){
     for(let j=0;j<gl.length;j++){
       const q=gl[j],gw=q.x2-q.x1,gh=q.y2-q.y1;
       if((gh<.35*lh&&gw<.35*lh)||gw>1.6*lh*2.5){q.d=-1;q.p=0;continue}
+      if(gw>1.6*gh&&gh<.45*lh){q.d=-1;q.p=0;q.flat=true;continue} /* plochý tah = pomlčka, ne cifra */
       cls(q);
       if(gw>=1.05*gh&&gh>.6*lh){const parts=split(q,0);if(parts.length>1){gl.splice(j,1,...parts);j+=parts.length-1}}
     }
@@ -996,7 +1011,7 @@ function readCanvas(){
       const q=gl[j],gw=q.x2-q.x1,gh=q.y2-q.y1;
       if(gw>1.6*lh||(q.d===11&&q.p>.5))continue; /* dlouhá čára je okraj rámečku */
       const dm=(q.y1+q.y2)/2-L.mid((q.x1+q.x2)/2);
-      if(gw>1.3*gh&&gh<.4*lh&&Math.abs(dm)<.35*lh){dash=j;break}
+      if(q.flat||(gw>1.3*gh&&gh<.4*lh&&Math.abs(dm)<.35*lh)){dash=j;break}
       let run=0;
       for(let x=q.x2-1;x>=q.x1;x--){let t=-1,b_=-1;for(let y=q.y1;y<q.y2;y++)if(q.ids.has(lab[y*w+x])){if(t<0)t=y;b_=y}
         if(t<0||b_-t+1>.3*lh)break;if(Math.abs((t+b_)/2-L.mid(x))>.3*lh)break;run++}
@@ -1008,10 +1023,10 @@ function readCanvas(){
   }
   rows.sort((a,b)=>a.cy-b.cy);
   const found=[],num=(qs,kind)=>{
-    let txt='',pmin=1,box=null,ps=0;
+    let txt='',pmin=1,box=null,ps=0;const hs=qs.map(q=>q.y2-q.y1);
     for(const q of qs){txt+=q.d;pmin=Math.min(pmin,q.p);ps+=q.p;
       box=box?{x1:Math.min(box.x1,q.x1),y1:Math.min(box.y1,q.y1),x2:Math.max(box.x2,q.x2),y2:Math.max(box.y2,q.y2)}:{x1:q.x1,y1:q.y1,x2:q.x2,y2:q.y2}}
-    if(txt)found.push({v:parseInt(txt,10),d:0,txt,p:pmin,ps,kind,box});
+    if(txt)found.push({v:parseInt(txt,10),d:0,txt,p:pmin,ps,kind,box,hs});
   };
   /* + musí mít i tvar plusu: čtyři krátká ramena kolem středu (ne třeba E) */
   const plusShape=q=>{
@@ -1040,16 +1055,22 @@ function readCanvas(){
     const groups=[];let cur=[],prev=null;
     for(const q of gl){
       if(q.d===10){if(cur.length)groups.push(cur);cur=[];r.x=true;break}
-      if(isDig(q)&&q.p>.5){if(prev&&cur.length&&q.x1-prev.x2>.6*lh){groups.push(cur);cur=[]}cur.push(q);prev=q}
-      else if(q.d!==-1){if(cur.length)groups.push(cur);cur=[];prev=null}
+      if(isDig(q)&&q.p>.5){
+        /* nové číslo: velká mezera nebo cifra jiné velikosti (malá 2 v E2 před 68) */
+        const hq=q.y2-q.y1,hc=cur.length?cur.reduce((a,c)=>a+c.y2-c.y1,0)/cur.length:hq;
+        if(prev&&cur.length&&(q.x1-prev.x2>.6*lh||hq>1.6*hc||hq<hc/1.6)){groups.push(cur);cur=[]}cur.push(q);prev=q}
+      else if(q.d!==-1||q.x2-q.x1>1.5*(q.y2-q.y1)){if(cur.length)groups.push(cur);cur=[];prev=null}
     }
     if(cur.length)groups.push(cur);
     const g=groups[groups.length-1];
-    /* osamělá svislá čárka (hrana předmětu, okraj tabulky) se jako 1 nepočítá, 1x ano */
-    if(g&&!(g.length===1&&g[0].d===1&&!r.x))num(g,'line');
+    if(g)num(g,'line');
   });
-  found.stat=stat;
-  return found;
+  /* sčítají se jen cifry přibližně stejné velikosti: převládající výška cifer ±40 % */
+  const all=found.flatMap(f=>f.hs).sort((a,b)=>a-b),Hd=all.length?all[all.length>>1]:0;
+  const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[b.length>>1]};
+  const keep=found.filter(f=>{const m=med(f.hs);return m>=.6*Hd&&m<=1.6*Hd});
+  keep.stat=stat;
+  return keep;
 }
 /* čtení ve všech čtyřech natočeních: rot 0, 90, 180, 270 (po směru hodinových ručiček) */
 /* jedno natočení: img (už zmenšený snímek w×h) se otočí, přečte a souřadnice se vrátí do snímku w×h */
@@ -1069,7 +1090,7 @@ let bestRot=0,rotTry=0,numWorker=null,numWorkerOk=true;
 function pickRot(res){
   const top=res.reduce((a,b)=>b.score>a.score?b:a),cur=res.find(r=>r.rot===bestRot);
   /* natočení se mění, jen když je jiné jasně lepší */
-  const best=cur&&cur.score>=.77*top.score?cur:top;
+  const best=cur&&cur.score>=.6*top.score?cur:top;
   if(best.found.length)bestRot=best.rot;
   return best.found; /* pořadí podle řádků v natočení textu */
 }
@@ -1114,7 +1135,7 @@ function applyNums(found,ms,err,sc_,wasFrozen){
 function ocrTick(t){
   if(!ocr||ocrBusy||!W)return;
   if(frozen?numKey===freezeNo:t-lastOcr<250)return;
-  const sc_=Math.min(1,800/Math.max(W,H)),w=Math.round(W*sc_),h=Math.round(H*sc_),rots=wantRots(frozen),key=freezeNo,fz=frozen;
+  const sc_=Math.min(1,1000/Math.max(W,H)),w=Math.round(W*sc_),h=Math.round(H*sc_),rots=wantRots(frozen),key=freezeNo,fz=frozen;
   ocrBusy=true;numKey=freezeNo;
   if(!numWorker&&numWorkerOk)numWorker=makeNumWorker();
   if(numWorker){

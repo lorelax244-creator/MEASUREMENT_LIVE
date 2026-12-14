@@ -4,6 +4,7 @@ X=np.concatenate([d['XA'],o,xs]).reshape(-1,28,28,1);Y=np.concatenate([d['YA'],n
 pr=np.load('/tmp/hw/printed.npz');tr=(pr['F']%7!=0)
 X=np.concatenate([X,pr['X'][tr].reshape(-1,28,28,1),pr['X'][tr].reshape(-1,28,28,1)]);Y=np.concatenate([Y,pr['Y'][tr],pr['Y'][tr]])
 ot=np.load('/tmp/hw/other.npz')['X'];X=np.concatenate([X,ot.reshape(-1,28,28,1)]);Y=np.concatenate([Y,np.full(len(ot),12)])
+jn=np.load('/tmp/hw/john.npz');X=np.concatenate([X,jn['X'].reshape(-1,28,28,1)]);Y=np.concatenate([Y,jn['Y']])
 XP=pr['X'][~tr].reshape(-1,28,28,1);YP=pr['Y'][~tr]
 XT=d['XT'].reshape(-1,28,28,1);YT=d['YT']
 k=jax.random.split(jax.random.PRNGKey(0),4)
