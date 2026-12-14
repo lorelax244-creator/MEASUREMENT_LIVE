@@ -71,7 +71,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.7</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.8</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -179,7 +179,9 @@ ul.tips li{margin:4px 0}
     <li>Dvojitý sloup s mezerou uprostřed: posuň citlivost doprava a rozdělí se na dva. Doleva se spojí v jeden.</li>
     <li>Vzdálenost od objektivu se počítá z velikosti reference. Napoprvé je to odhad podle typického objektivu. Pro přesnost dej referenci do známé vzdálenosti (třeba 50 cm podle metru), zkalibruj, ťukni na <b>Zpřesnit</b> a zadej ji. Telefon si to zapamatuje.</li>
     <li>Rozměry platí jen pro sedačky ve stejné vzdálenosti jako reference.</li>
-    <li>Součet čísel: na papíře hledá ručně psané řádky typu <b>E2-12x</b> a sčítá jen číslo za pomlčkou (E2 je typ obalu, x znamená kusy). Čísla bez pomlčky, třeba v rámečku, nesčítá. Pro přesný součet obraz zmraz.</li>
+    <li>Součet čísel: sečte číslo z každého řádku. Když je v řádku pomlčka (třeba <b>E2-12x</b>, jiný obal nebo nic), bere číslo za ní. Bez pomlčky bere poslední číslo v řádku (<b>12x</b>, <b>15</b>). Písmeno x za číslem znamená kusy a nesčítá se. Čísla v rámečku nesčítá. Pro přesný součet obraz zmraz.</li>
+    <li>Sčítá i tištěná nebo ručně psaná dlouhá čísla se znaménkem +, třeba <b>12345 + 678901</b>, v jednom řádku i pod sebou (první číslo bez +, další s + na začátku řádku). Číslo pod čarou (výsledek) nesčítá.</li>
+    <li>Telefon můžeš držet na výšku i na šířku a papír může být otočený o 90° i vzhůru nohama. Natočení řádků aplikace pozná sama a napíše ho pod součet. Zmrazený obraz se čte ve všech natočeních, takže je přesnější.</li>
     <li>Číslo, které do součtu nepatří (třeba datum nebo číslo stránky), vyřadíš ťuknutím na jeho rámeček nebo v seznamu. Dalším ťuknutím ho vrátíš.</li>
     <li>Nejlépe čte tmavé číslice na světlém papíře, zblízka a rovně, každý řádek zvlášť s mezerou mezi řádky. Číslice piš oddělené, ať se nedotýkají.</li>
     <li>Zkontroluj přečtená čísla nad rámečky. Nejistá číslice je v seznamu označená otazníkem.</li>
@@ -222,7 +224,7 @@ function hint(){
   if(!running)h='Začni tlačítkem <b>Spustit kameru</b>.';
   else if(mode==='cal')h=ref.length<2?`Ťukni na <b>${ref.length?'druhý':'první'}</b> konec reference (${fmt(refMM())} mm).`:'Reference je nastavená.';
   else if(mode==='crates')h=lockPt?'Zaměřuji přepravku, na kterou jsi ťukl. Ťuknutím vybereš jinou.':'Namiř na červené přepravky E2. Zaměřím jednu přepravku podle řady otvorů v jejím boku, i pod úhlem. Ťuknutím vybereš, kterou.';
-  else if(mode==='nums')h=nums.length?'Sčítám čísla za pomlčkou (zelené rámečky). Ťuknutím na číslo ho vyřadíš ze součtu nebo vrátíš.'+(frozen?'':' Pro přesný součet obraz zmraz.'):'Namiř na papír s řádky typu E2-12x. Sečtu čísla za pomlčkou.';
+  else if(mode==='nums')h=nums.length?'Sčítám čísla v zelených rámečcích. Ťuknutím na číslo ho vyřadíš ze součtu nebo vrátíš.'+(frozen?'':' Pro přesný součet obraz zmraz.'):'Namiř na papír s čísly, třeba E2-12x, 15x nebo 123 + 456. Sečtu je.';
   else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
@@ -856,17 +858,17 @@ const oc=document.createElement('canvas'),ox=oc.getContext('2d',{willReadFrequen
 function loadOcr(){
   if(ocr||ocrLoad)return ocrLoad;
   numStat('Načítám čtení číslic…');
-  ocrLoad=fetch('cislice.bin?v=2.7').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()}).then(b=>{
+  ocrLoad=fetch('cislice.bin?v=2.8').then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.arrayBuffer()}).then(b=>{
     let o=4;const L=(nOut,cnt)=>{const f=n=>{const a=new Float32Array(b.slice(o,o+4*n));o+=4*n;return a};
       const sc_=f(nOut),bias=f(nOut),q=new Int8Array(b.slice(o,o+cnt));o+=cnt;
       const w=new Float32Array(cnt);for(let i=0;i<cnt;i++)w[i]=q[i]*sc_[i%nOut];return{w,b:bias}};
-    ocr={c1:L(16,144),c2:L(32,4608),f1:L(64,1568*64),f2:L(11,704)};
+    ocr={c1:L(16,144),c2:L(32,4608),f1:L(64,1568*64),f2:L(13,832)};
     numStat('Čtení číslic je připravené.');
   }).catch(e=>{ocrLoad=null;numStat('Čtení číslic se nepodařilo načíst ('+(e&&e.message||'soubor cislice.bin')+'). Zkontroluj internet a přepni režim znovu.')});
   return ocrLoad;
 }
 function numStat(t){const el=$('#numStat');if(el.textContent!==t)el.textContent=t}
-/* malá konvoluční síť: 28×28 → pravděpodobnosti 0–9 a 10 = „x“ */
+/* malá konvoluční síť: 28×28 → pravděpodobnosti 0–9, 10 = „x“, 11 = „+“, 12 = jiný znak (písmeno, otočená číslice) */
 function convPool(x,S,C,{w,b},K){
   const y=new Float32Array(S*S*K);
   for(let i=0;i<S;i++)for(let j=0;j<S;j++){const o=(i*S+j)*K;for(let k=0;k<K;k++)y[o+k]=b[k];
@@ -881,9 +883,9 @@ function dense(x,{w,b},K,relu){
   if(relu)for(let k=0;k<K;k++)y[k]=Math.max(0,y[k]);return y;
 }
 function classify(v){
-  const a=convPool(v,28,1,ocr.c1,16),c=convPool(a,14,16,ocr.c2,32),h=dense(c,ocr.f1,64,true),o=dense(h,ocr.f2,11,false);
-  let mx=-1e9;for(const x of o)mx=Math.max(mx,x);let sum=0;for(let k=0;k<11;k++){o[k]=Math.exp(o[k]-mx);sum+=o[k]}
-  let best=0;for(let k=0;k<11;k++){o[k]/=sum;if(o[k]>o[best])best=k}
+  const a=convPool(v,28,1,ocr.c1,16),c=convPool(a,14,16,ocr.c2,32),h=dense(c,ocr.f1,64,true),o=dense(h,ocr.f2,13,false),K=o.length;
+  let mx=-1e9;for(const x of o)mx=Math.max(mx,x);let sum=0;for(let k=0;k<K;k++){o[k]=Math.exp(o[k]-mx);sum+=o[k]}
+  let best=0;for(let k=0;k<K;k++){o[k]/=sum;if(o[k]>o[best])best=k}
   return{d:best,p:o[best]};
 }
 /* maska znaku → 28×28 jako MNIST: delší strana 20 px, střed podle těžiště */
@@ -913,9 +915,8 @@ function glyphVec(lab,w,ids,g0,k){
   const v=new Float32Array(784);for(let y=0;y<nh;y++)for(let x=0;x<nw;x++)v[(y+oy)*28+x+ox_]=r[y*nw+x];
   return v;
 }
-function readHand(){
-  const sc_=Math.min(1,800/Math.max(W,H)),w=Math.round(W*sc_),h=Math.round(H*sc_);
-  oc.width=w;oc.height=h;ox.drawImage(src(),0,0,w,h);
+function readCanvas(){
+  const w=oc.width,h=oc.height;
   const px=ox.getImageData(0,0,w,h).data,N=w*h,g=new Float32Array(N);
   for(let i=0;i<N;i++)g[i]=.3*px[4*i]+.59*px[4*i+1]+.11*px[4*i+2];
   /* inkoust = tmavší než okolí (průměr čtverce ±r) */
@@ -941,8 +942,9 @@ function readHand(){
     /* znak uříznutý okrajem snímku se nepočítá */
     if(a>=Math.max(12,N*2e-5)&&x1>1&&y1>1&&x2<w-2&&y2<h-2)comps.push({id:n,a,x1,y1,x2:x2+1,y2:y2+1});
   }
-  /* rámeček kolem jiných znaků (třeba 3500 v rámečku) se zahodí */
-  const cs=comps.filter(c=>!comps.some(d=>d!==c&&c.x1<=d.x1&&c.x2>=d.x2&&c.y1<=d.y1&&c.y2>=d.y2));
+  /* rámeček kolem jiných znaků se zahodí; čísla v rámečku (třeba 3500) se nesčítají */
+  const inside=(c,d)=>d!==c&&c.x1<=d.x1&&c.x2>=d.x2&&c.y1<=d.y1&&c.y2>=d.y2,frames=comps.filter(c=>comps.some(d=>inside(c,d)));
+  const cs=comps.filter(c=>!frames.includes(c)&&!frames.some(f=>inside(f,c)));
   /* řádky: znaky se řetězí zleva doprava, i když je papír trochu natočený */
   const lines=[];
   for(const c of cs.sort((a,b)=>a.x1-b.x1)){
@@ -960,7 +962,8 @@ function readHand(){
     const den=n_*sxx-sx_*sx_,k=den>1e-6?Math.max(-.25,Math.min(.25,(n_*sxy-sx_*sy_)/den)):0;
     L.mid=x=>sy_/n_+k*(x-sx_/n_);L.k=k;
   }
-  const found=[];
+  /* každý řádek: znaky, pomlčka, + a číslice */
+  const rows=[],stat={ok:0,bad:0};
   for(const L of lines){
     const lh=L.lh,gl=[];
     for(const c of L.c.sort((a,b)=>a.x1-b.x1)){
@@ -968,11 +971,30 @@ function readHand(){
       if(p&&Math.min(p.x2,c.x2)-Math.max(p.x1,c.x1)>.5*Math.min(p.x2-p.x1,c.x2-c.x1)){p.ids.add(c.id);p.x1=Math.min(p.x1,c.x1);p.y1=Math.min(p.y1,c.y1);p.x2=Math.max(p.x2,c.x2);p.y2=Math.max(p.y2,c.y2);continue}
       gl.push({...c,ids:new Set([c.id])});
     }
-    /* pomlčka: plochý vodorovný tah, nebo plochý konec znaku (2 spojená s pomlčkou) */
+    /* rozpoznání znaků; drobné tečky a čárky se přeskočí, slepené číslice se rozdělí */
+    const cls=q=>{const r=classify(glyphVec(lab,w,q.ids,q,L.k));q.d=r.d;q.p=r.p;return q};
+    const split=(q,depth)=>{
+      const gw=q.x2-q.x1,gh=q.y2-q.y1;
+      if(depth>3||gw<1.05*gh||(q.p>.97&&q.d<10&&gw<1.3*gh))return[q];
+      /* řez ve sloupci s nejmenším množstvím inkoustu uprostřed znaku */
+      let bx=-1,bc=1e9;
+      for(let x=q.x1+Math.round(.25*gw);x<q.x2-Math.round(.25*gw);x++){let c=0;for(let y=q.y1;y<q.y2;y++)if(q.ids.has(lab[y*w+x]))c++;if(c<bc){bc=c;bx=x}}
+      if(bx<0)return[q];
+      const a=cls({...q,x2:bx}),b=cls({...q,x1:bx});
+      if(Math.min(a.p,b.p)<.8||a.d>9||b.d>9||Math.min(a.p,b.p)<=q.p&&q.d<10)return[q];
+      return[...split(a,depth+1),...split(b,depth+1)];
+    };
+    for(let j=0;j<gl.length;j++){
+      const q=gl[j],gw=q.x2-q.x1,gh=q.y2-q.y1;
+      if((gh<.35*lh&&gw<.35*lh)||gw>1.6*lh*2.5){q.d=-1;q.p=0;continue}
+      cls(q);
+      if(gw>=1.05*gh&&gh>.6*lh){const parts=split(q,0);if(parts.length>1){gl.splice(j,1,...parts);j+=parts.length-1}}
+    }
+    /* pomlčka: plochý vodorovný tah, nebo plochý konec znaku (2 spojená s pomlčkou); znaménko + to není */
     let dash=-1;
     for(let j=0;j<gl.length&&dash<0;j++){
       const q=gl[j],gw=q.x2-q.x1,gh=q.y2-q.y1;
-      if(j===0||gw>1.6*lh)continue; /* před pomlčkou musí něco být (E2), dlouhá čára je okraj rámečku */
+      if(gw>1.6*lh||(q.d===11&&q.p>.5))continue; /* dlouhá čára je okraj rámečku */
       const dm=(q.y1+q.y2)/2-L.mid((q.x1+q.x2)/2);
       if(gw>1.3*gh&&gh<.4*lh&&Math.abs(dm)<.35*lh){dash=j;break}
       let run=0;
@@ -980,32 +1002,135 @@ function readHand(){
         if(t<0||b_-t+1>.3*lh)break;if(Math.abs((t+b_)/2-L.mid(x))>.3*lh)break;run++}
       if(run>=.3*lh&&run<.8*gw)dash=j;
     }
-    if(dash<0||dash>=gl.length-1)continue;
-    let txt='',pmin=1,box=null;
-    for(const q of gl.slice(dash+1)){
-      const r=classify(glyphVec(lab,w,q.ids,q,L.k));
-      if(r.d===10)break;
-      txt+=r.d;pmin=Math.min(pmin,r.p);
-      box=box?{x1:Math.min(box.x1,q.x1),y1:Math.min(box.y1,q.y1),x2:Math.max(box.x2,q.x2),y2:Math.max(box.y2,q.y2)}:{x1:q.x1,y1:q.y1,x2:q.x2,y2:q.y2};
-    }
-    if(!txt)continue;
-    found.push({v:parseInt(txt,10),d:0,txt,p:pmin,x1:box.x1/sc_,y1:box.y1/sc_,x2:box.x2/sc_,y2:box.y2/sc_});
+    if(dash>=0){gl[dash].d=-1;gl[dash].dash=true}
+    for(const q of gl)if(q.d>=0)stat[q.d===12&&q.p>.5?'bad':'ok']+=q.d===12?1:q.p;
+    rows.push({L,gl,dash,cy:L.mid((gl[0].x1+gl[gl.length-1].x2)/2),x1:gl[0].x1,x2:gl[gl.length-1].x2,lh});
   }
-  return found.sort((a,b)=>a.y1-b.y1);
+  rows.sort((a,b)=>a.cy-b.cy);
+  const found=[],num=(qs,kind)=>{
+    let txt='',pmin=1,box=null,ps=0;
+    for(const q of qs){txt+=q.d;pmin=Math.min(pmin,q.p);ps+=q.p;
+      box=box?{x1:Math.min(box.x1,q.x1),y1:Math.min(box.y1,q.y1),x2:Math.max(box.x2,q.x2),y2:Math.max(box.y2,q.y2)}:{x1:q.x1,y1:q.y1,x2:q.x2,y2:q.y2}}
+    if(txt)found.push({v:parseInt(txt,10),d:0,txt,p:pmin,ps,kind,box});
+  };
+  /* + musí mít i tvar plusu: čtyři krátká ramena kolem středu (ne třeba E) */
+  const plusShape=q=>{
+    const gw=q.x2-q.x1,gh=q.y2-q.y1,band=(x0,x1,y0,y1,vert)=>{let mn=1e9,mx=-1e9,n_=0;
+      for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(q.ids.has(lab[y*w+x])){const v=vert?x:y;if(v<mn)mn=v;if(v>mx)mx=v;n_++}
+      return n_?[mn,mx]:null};
+    const e=Math.max(1,Math.round(.15*gw)),f=Math.max(1,Math.round(.15*gh));
+    const L_=band(q.x1,q.x1+e,q.y1,q.y2,false),R_=band(q.x2-e,q.x2,q.y1,q.y2,false),T_=band(q.x1,q.x2,q.y1,q.y1+f,true),B_=band(q.x1,q.x2,q.y2-f,q.y2,true);
+    const okY=b=>b&&b[1]-b[0]<.45*gh&&(b[0]+b[1])/2>q.y1+.2*gh&&(b[0]+b[1])/2<q.y2-.2*gh,okX=b=>b&&b[1]-b[0]<.45*gw&&(b[0]+b[1])/2>q.x1+.2*gw&&(b[0]+b[1])/2<q.x2-.2*gw;
+    return okY(L_)&&okY(R_)&&okX(T_)&&okX(B_)&&gw<2*gh&&gh<2*gw;
+  };
+  for(const r of rows)for(const q of r.gl)q.plus=q.d===11&&q.p>.5&&plusShape(q);
+  const isPlus=q=>q.plus,isDig=q=>q.d>=0&&q.d<=9;
+  rows.forEach(r=>{
+    const gl=r.gl,lh=r.lh;
+    if(gl.some(isPlus)){
+      /* 12345 + 678901: čísla oddělená znaménkem + */
+      let seg=[];for(const q of gl){if(isPlus(q)){num(seg,'plus');seg=[]}else if(isDig(q))seg.push(q)}num(seg,'plus');
+      return;
+    }
+    if(r.dash>=0&&r.dash<gl.length-1){
+      /* cokoli-12x (E2-, jiný obal nebo nic): číslo za pomlčkou až po x */
+      const seg=[];for(const q of gl.slice(r.dash+1)){if(q.d===10)break;if(isDig(q))seg.push(q)}num(seg,'dash');return;
+    }
+    /* řádek bez pomlčky a bez +: poslední číslo v řádku (12x, E2 12x, 3500, první číslo sčítání pod sebou) */
+    const groups=[];let cur=[],prev=null;
+    for(const q of gl){
+      if(q.d===10){if(cur.length)groups.push(cur);cur=[];r.x=true;break}
+      if(isDig(q)&&q.p>.5){if(prev&&cur.length&&q.x1-prev.x2>.6*lh){groups.push(cur);cur=[]}cur.push(q);prev=q}
+      else if(q.d!==-1){if(cur.length)groups.push(cur);cur=[];prev=null}
+    }
+    if(cur.length)groups.push(cur);
+    const g=groups[groups.length-1];
+    /* osamělá svislá čárka (hrana předmětu, okraj tabulky) se jako 1 nepočítá, 1x ano */
+    if(g&&!(g.length===1&&g[0].d===1&&!r.x))num(g,'line');
+  });
+  found.stat=stat;
+  return found;
+}
+/* čtení ve všech čtyřech natočeních: rot 0, 90, 180, 270 (po směru hodinových ručiček) */
+/* jedno natočení: img (už zmenšený snímek w×h) se otočí, přečte a souřadnice se vrátí do snímku w×h */
+function readAtImg(img,w,h,rot){
+  const side=rot===90||rot===270;
+  oc.width=side?h:w;oc.height=side?w:h;ox.save();
+  if(rot===90){ox.translate(h,0);ox.rotate(Math.PI/2)}else if(rot===180){ox.translate(w,h);ox.rotate(Math.PI)}else if(rot===270){ox.translate(0,w);ox.rotate(-Math.PI/2)}
+  ox.drawImage(img,0,0,w,h);ox.restore();
+  const found=readCanvas();
+  const back=(u,v)=>rot===90?[v,h-u]:rot===180?[w-u,h-v]:rot===270?[w-v,u]:[u,v];
+  const out=found.map(q=>{const a=back(q.box.x1,q.box.y1),b=back(q.box.x2,q.box.y2);
+    return{v:q.v,d:0,txt:q.txt,p:q.p,ps:q.ps,kind:q.kind,rot,x1:Math.min(a[0],b[0]),x2:Math.max(a[0],b[0]),y1:Math.min(a[1],b[1]),y2:Math.max(a[1],b[1])}});
+  /* skóre natočení: jistě přečtené číslice minus znaky, které v tomhle natočení nedávají smysl */
+  return{rot,found:out,score:found.reduce((s_,q)=>s_+q.ps,0)+.3*found.stat.ok-1.5*found.stat.bad};
+}
+let bestRot=0,rotTry=0,numWorker=null,numWorkerOk=true;
+function pickRot(res){
+  const top=res.reduce((a,b)=>b.score>a.score?b:a),cur=res.find(r=>r.rot===bestRot);
+  /* natočení se mění, jen když je jiné jasně lepší */
+  const best=cur&&cur.score>=.77*top.score?cur:top;
+  if(best.found.length)bestRot=best.rot;
+  return best.found; /* pořadí podle řádků v natočení textu */
+}
+function wantRots(all){
+  /* zmrazený obraz: všechna natočení; živě: poslední nejlepší, každé třetí čtení i jedno další */
+  rotTry++;
+  return all?[0,90,180,270]:rotTry%3?[bestRot]:[bestRot,[0,90,180,270].filter(r=>r!==bestRot)[(rotTry/3|0)%3]];
+}
+/* čtení běží v samostatném vlákně, aby obraz z kamery neztrácel plynulost */
+function makeNumWorker(){
+  try{
+    if(!window.Worker||!window.OffscreenCanvas||!window.createImageBitmap)return null;
+    const code=`
+const oc=new OffscreenCanvas(8,8),ox=oc.getContext('2d',{willReadFrequently:true});let ocr=null;
+${glyphVec}
+${convPool}
+${dense}
+${classify}
+${readCanvas}
+${readAtImg}
+onmessage=e=>{const m=e.data;if(m.net){ocr=m.net;return}
+  try{const t0=performance.now(),res=m.rots.map(r=>readAtImg(m.bmp,m.w,m.h,r));m.bmp.close();postMessage({id:m.id,res,ms:performance.now()-t0})}
+  catch(err){postMessage({id:m.id,err:String(err&&err.message||err)})}};`;
+    const wk=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+    wk.postMessage({net:ocr});
+    wk.onerror=()=>{numWorkerOk=false;numWorker=null;ocrBusy=false};
+    return wk;
+  }catch(e){return null}
+}
+let numJob=0;
+function applyNums(found,ms,err,sc_,wasFrozen){
+  ocrBusy=false;lastOcr=performance.now();
+  if(mode!=='nums')return;
+  for(const q of found){q.x1/=sc_;q.x2/=sc_;q.y1/=sc_;q.y2/=sc_;q.off=numOff.some(p=>p.x>=q.x1&&p.x<=q.x2&&p.y>=q.y1&&p.y<=q.y2)}
+  nums=found;
+  /* stav je vidět vždy, ať je jasné, že čtení běží */
+  const kde=wasFrozen?'Zmrazený obraz':'Živě',n_=found.length,rot=n_?found[0].rot:0;
+  const otoc=rot?` Text je otočený o ${rot}°.`:'';
+  numStat(err?'Chyba při čtení: '+err:(n_?`${kde}: přečteno ${n_} ${n_===1?'číslo':n_<=4?'čísla':'čísel'}${found.some(q=>q.kind==='plus')?', i se znaménkem +':''} (${ms} ms).${otoc}`:`${kde}: nevidím žádné číslo (${ms} ms). Namiř na papír zblízka, při dobrém světle.`));
+  showSum();list();hint();
 }
 function ocrTick(t){
   if(!ocr||ocrBusy||!W)return;
-  if(frozen?numKey===freezeNo:t-lastOcr<700)return;
-  ocrBusy=true;
+  if(frozen?numKey===freezeNo:t-lastOcr<250)return;
+  const sc_=Math.min(1,800/Math.max(W,H)),w=Math.round(W*sc_),h=Math.round(H*sc_),rots=wantRots(frozen),key=freezeNo,fz=frozen;
+  ocrBusy=true;numKey=freezeNo;
+  if(!numWorker&&numWorkerOk)numWorker=makeNumWorker();
+  if(numWorker){
+    const id=++numJob;
+    createImageBitmap(src(),{resizeWidth:w,resizeHeight:h,resizeQuality:'medium'}).then(bmp=>{
+      numWorker.onmessage=e=>{const m=e.data;if(m.id!==id)return;
+        if(key!==freezeNo){ocrBusy=false;return}
+        applyNums(m.err?[]:pickRot(m.res),Math.round(m.ms||0),m.err||'',sc_,fz)};
+      numWorker.postMessage({id,bmp,w,h,rots},[bmp]);
+    }).catch(()=>{numWorkerOk=false;numWorker=null;ocrBusy=false});
+    return;
+  }
+  /* záloha bez vlákna */
   let found=[],err='';const t0=performance.now();
-  try{found=readHand()}catch(e){err=String(e&&e.message||e)}
-  const ms=Math.round(performance.now()-t0);
-  ocrBusy=false;lastOcr=performance.now();numKey=freezeNo;
-  for(const q of found)q.off=numOff.some(p=>p.x>=q.x1&&p.x<=q.x2&&p.y>=q.y1&&p.y<=q.y2);
-  nums=found;
-  /* stav je vidět vždy, ať je jasné, že čtení běží */
-  numStat(err?'Chyba při čtení: '+err:(found.length?`${frozen?'Zmrazený obraz':'Živě'}: přečteno ${found.length} ${found.length===1?'řádek':found.length<=4?'řádky':'řádků'} s pomlčkou (${ms} ms).`:`${frozen?'Zmrazený obraz':'Živě'}: nevidím žádný řádek s pomlčkou (${ms} ms). Namiř na papír zblízka a rovně, při dobrém světle.`));
-  showSum();list();hint();
+  try{found=pickRot(rots.map(r=>readAtImg(src(),w,h,r)))}catch(e){err=String(e&&e.message||e)}
+  applyNums(found,Math.round(performance.now()-t0),err,sc_,fz);
 }
 const numDec=()=>nums.reduce((m,q)=>q.off?m:Math.max(m,q.d),0);
 const numSum=()=>{const d=numDec(),f=10**d;return Math.round(nums.reduce((s_,q)=>q.off?s_:s_+Math.round(q.v*f),0))/f};
@@ -1031,7 +1156,7 @@ function drawNums(){
     ctx.lineWidth=4*dpr;ctx.strokeStyle='#000a';ctx.strokeRect(x-3*dpr,y-3*dpr,w+6*dpr,h+6*dpr);
     ctx.lineWidth=2*dpr;ctx.strokeStyle=col;ctx.strokeRect(x-3*dpr,y-3*dpr,w+6*dpr,h+6*dpr);
     if(q.off){ctx.beginPath();ctx.moveTo(x-3*dpr,y+h+3*dpr);ctx.lineTo(x+w+3*dpr,y-3*dpr);ctx.stroke()}
-    tag(fmt(q.v,q.d),x+w+44*dpr,y+h/2+2*dpr,col);
+    if(q.kind==='plus')tag(fmt(q.v,q.d),x+w/2,y-14*dpr,col);else tag(fmt(q.v,q.d),x+w+44*dpr,y+h/2+2*dpr,col);
   });
 }
 function seg(a,b,col,label){
