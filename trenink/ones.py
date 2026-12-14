@@ -8,7 +8,7 @@ d=np.load('/tmp/hw/mnist.npz');X,Y=d['x_train'],d['y_train']
 rng=np.random.default_rng(5)
 ones=np.nonzero(Y==1)[0]
 out=[]
-for i in rng.choice(ones,25000):
+for i in rng.choice(ones,40000):
     big=np.asarray(Image.fromarray(X[i]).resize((84,84),Image.BILINEAR))>100
     ys,xs=np.nonzero(big)
     top=ys.min(); xt=xs[ys<top+4].mean(); h=ys.max()-top
