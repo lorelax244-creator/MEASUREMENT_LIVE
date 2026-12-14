@@ -77,7 +77,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 3.4</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 3.5</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -1537,20 +1537,56 @@ const HAND_BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[
 const FING=['palec','ukazováček','prostředníček','prsteníček','malíček'],FCOL=['#ffa94d','#ffd23f','#5be37a','#3fd0e0','#c792ff'];
 const PALM=new Set(['0-5','5-9','9-13','13-17','0-17']),boneCol=(a,b)=>PALM.has(a+'-'+b)?'#eef4f2':FCOL[Math.floor((b-1)/4)];
 function handStat(t){const el=$('#handStat');if(el.textContent!==t)el.textContent=t}
+/* stažení souboru s ukazatelem průběhu (model a WebAssembly mají dohromady asi 22 MB) */
+async function fetchProg(url,done,total,cb){
+  const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status+' u '+url.split('/').pop().split('?')[0]);
+  if(!r.body||!r.body.getReader){const b=await r.arrayBuffer();cb(done+b.byteLength,total);return b}
+  const rd=r.body.getReader(),parts=[];let n=0;
+  for(;;){const {done:d,value}=await rd.read();if(d)break;parts.push(value);n+=value.length;cb(done+n,total)}
+  const out=new Uint8Array(n);let o=0;for(const q of parts){out.set(q,o);o+=q.length}return out.buffer;
+}
+let handM=null,handTest=null,handFs=null,handModel=null,handErrs=0;
+const handOpt=d=>({baseOptions:{modelAssetBuffer:new Uint8Array(handModel),delegate:d},runningMode:'VIDEO',numHands:2,
+  minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
+/* samotest: na přibalené fotce ruky (✌) musí model ruku najít, jinak zkusí jiný způsob výpočtu */
+function handSelfTest(x){
+  try{const r=x.detectForVideo(handTest,handTs=Math.max(handTs+1,Math.round(performance.now())));return (r.landmarks||[]).length>0}
+  catch(e){console.warn('Ruka: samotest selhal',e);return false}
+}
+async function makeHand(dev){
+  const x=await handM.HandLandmarker.createFromOptions(handFs,handOpt(dev));
+  if(handSelfTest(x))return x;
+  try{x.close()}catch(e){}return null;
+}
 function loadHand(){
   if(hl||hlLoad)return hlLoad;
-  handStat('Načítám model ruky (asi 23 MB, jen poprvé, pak je v telefonu uložený)…');
-  const base=new URL('ruka/',location.href).href,v='?v=3.4';
-  hlLoad=import(base+'vision_bundle.mjs'+v).then(async m=>{
-    const fs={wasmLoaderPath:base+'vision_wasm_internal.js'+v,wasmBinaryPath:base+'vision_wasm_internal.wasm'+v};
-    const opt=d=>({baseOptions:{modelAssetPath:base+'hand_landmarker.task'+v,delegate:d},runningMode:'VIDEO',numHands:2,
-      minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
-    try{hl=await m.HandLandmarker.createFromOptions(fs,opt('GPU'));hlDev='grafický čip'}
-    catch(e){console.warn('Ruka: GPU nejde, zkouším procesor',e);hl=await m.HandLandmarker.createFromOptions(fs,opt('CPU'));hlDev='procesor'}
-    handStat('Model ruky je připravený ('+hlDev+'). Ukaž ruku do kamery.');
-  }).catch(e=>{hl=null;hlLoad=null;console.error(e);
-    handStat('Model ruky se nepodařilo načíst ('+(e&&e.message||e)+'). Zkontroluj internet a přepni na režim Ruka znovu.')});
+  const base=new URL('ruka/',location.href).href,v='?v=3.5',t0=performance.now();
+  const prog=(n,T)=>handStat(`Stahuji model ruky: ${fmt(n/1048576,1)} z ${fmt(T/1048576,0)} MB (jen poprvé)…`);
+  hlLoad=(async()=>{
+    handStat('Načítám knihovnu pro ruku…');
+    handM=await import(base+'vision_bundle.mjs'+v);
+    handTest=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ko(new Error('chybí test-ruka.jpg'));i.src=base+'test-ruka.jpg'+v});
+    const WS=14754812,MS=7819105;
+    const wasm=await fetchProg(base+'vision_wasm_internal.wasm'+v,0,WS+MS,prog);
+    handModel=await fetchProg(base+'hand_landmarker.task'+v,WS,WS+MS,prog);
+    handFs={wasmLoaderPath:base+'vision_wasm_internal.js'+v,wasmBinaryPath:URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}))};
+    handStat('Spouštím model ruky…');
+    let x=null;
+    if(!/cpu/.test(location.search))try{x=await makeHand('GPU');if(x)hlDev='grafický čip'}catch(e){console.warn('Ruka: GPU nejde',e)}
+    if(!x){if(!/cpu/.test(location.search))handStat('Grafický čip nefunguje, zkouším procesor…');x=await makeHand('CPU');if(x)hlDev='procesor'}
+    if(!x)throw new Error('model na testovací fotce ruku nenašel');
+    hl=x;handStat(`Model ruky je připravený (${hlDev}, ${fmt((performance.now()-t0)/1000,0)} s). Ukaž ruku do kamery.`);
+  })().catch(e=>{hl=null;hlLoad=null;console.error(e);
+    handStat('Model ruky se nepodařilo spustit: '+(e&&e.message||e)+'. Zkontroluj internet a přepni na režim Ruka znovu.')});
   return hlLoad;
+}
+/* když grafický čip za běhu selhává, přepne se na procesor */
+async function handToCpu(e){
+  if(hlDev!=='grafický čip'||!handM)return;
+  const old=hl;hl=null;hlDev='';handStat('Grafický čip hlásí chybu ('+(e&&e.message||e)+'), přepínám na procesor…');
+  try{old.close()}catch(_){}
+  try{hl=await makeHand('CPU');hlDev='procesor';if(!hl)throw new Error('model na testovací fotce ruku nenašel')}
+  catch(err){hl=null;hlLoad=null;handStat('Model ruky nejde spustit ani na procesoru: '+(err&&err.message||err))}
 }
 const v3=(a,b)=>[b.x-a.x,b.y-a.y,b.z-a.z],n3=v=>Math.hypot(v[0],v[1],v[2]),d3=(a,b)=>n3(v3(a,b));
 const cos3=(u,v)=>(u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/(n3(u)*n3(v)||1);
@@ -1579,13 +1615,14 @@ function gesture(up,l,w){
 }
 const cz=(n,a,b,c)=>n===1?a:n>=2&&n<=4?b:c;
 function handTick(t){
-  if(!hl){if(!hlLoad)loadHand();return}
+  if(!hl){if(!hlLoad&&!hlDev)loadHand();return}
   const el=src();
   if(frozen){if(handKey===freezeNo)return;handKey=freezeNo}
   else{if(video.currentTime===handVT)return;handVT=video.currentTime;handKey=-1}
   handTs=Math.max(handTs+1,Math.round(t));
   let r;
-  try{r=hl.detectForVideo(el,handTs)}catch(e){console.error(e);handStat('Chyba modelu ruky: '+(e&&e.message||e));return}
+  if(!(el.videoWidth||el.width))return;
+  try{r=hl.detectForVideo(el,handTs);handErrs=0}catch(e){console.error(e);handStat('Chyba modelu ruky: '+(e&&e.message||e));if(++handErrs>=3){handErrs=0;handToCpu(e)}return}
   hands=(r.landmarks||[]).map((lm,i)=>{
     const l=lm.map(p=>({x:p.x*W,y:p.y*H})),w=r.worldLandmarks[i],up=fingersUp(w);
     const hc=(r.handedness[i]||r.handednesses?.[i]||[])[0]||{};
