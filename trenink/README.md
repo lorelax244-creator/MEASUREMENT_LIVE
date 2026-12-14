@@ -9,4 +9,4 @@ Data: MNIST (storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz) s au
 
 Johnovy skutečné číslice z jeho fotky (`john.py`, 24 znaků s augmentací) pomáhají hlavně u jedničky s praporkem.
 
-Postup: `train.py` → `ones.py` → `xs.py` → `printed.py` → `other.py` → `john.py` → `cnn.py` (jax, CPU) → `exportcnn.py`.
+Postup: `train.py` → `ones.py` → `xs.py` → `printed.py` → `other.py` → `john.py` → `john2.py` → `cnn.py` (jax, CPU) → `exportcnn.py`.
