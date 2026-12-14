@@ -23,7 +23,7 @@ for fi,f in enumerate(fonts):
         dr.text((42-w/2-bb[0],42-h/2-bb[1]),ch,font=font,fill=255);b=np.asarray(im)>100
         if b.sum()<10:continue
         X.append(norm(jit(rot(b,int(rng.integers(0,4))))).ravel());F.append(fi)
-    for dgt,ks in [('2',(1,3)),('3',(1,2,3)),('4',(1,2,3)),('5',(1,3)),('7',(1,2,3)),('6',(1,3)),('9',(1,3))]:
+    for dgt,ks in [('2',(1,2,3)),('3',(1,2,3)),('4',(1,2,3)),('5',(1,2,3)),('7',(1,2,3)),('6',(1,3)),('9',(1,3))]:
         im=Image.new('L',(84,84));dr=ImageDraw.Draw(im);bb=dr.textbbox((0,0),dgt,font=font);w,h=bb[2]-bb[0],bb[3]-bb[1]
         if w<2 or h<2:continue
         dr.text((42-w/2-bb[0],42-h/2-bb[1]),dgt,font=font,fill=255);b=np.asarray(im)>100
@@ -31,7 +31,7 @@ for fi,f in enumerate(fonts):
         X.append(norm(jit(rot(b,int(rng.choice(ks))))).ravel());F.append(fi)
 # MNIST otočené
 d=np.load('/tmp/hw/mnist.npz');MX,MY=d['x_train'],d['y_train']
-rules={2:(1,3),3:(1,2,3),4:(1,2,3),5:(1,3),7:(1,2,3),6:(1,3),9:(1,3)}
+rules={2:(1,2,3),3:(1,2,3),4:(1,2,3),5:(1,2,3),7:(1,2,3),6:(1,3),9:(1,3)}
 for i in rng.choice(len(MX),30000):
     y=int(MY[i])
     if y not in rules:continue
