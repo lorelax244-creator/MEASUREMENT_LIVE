@@ -71,7 +71,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 3.2</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 3.3</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -420,19 +420,69 @@ function crateInfo(q){
   return res('long',Math.max(2,Math.round(3/a)));
 }
 const crateTotal=()=>pillars.reduce((s,q)=>s+crateInfo(q).n,0);
-function applyShapes(r,dw,dh){
+/* ---------- pohyb kamery (režim přepravek) ----------
+   Výsledek z vlákna patří ke snímku, který byl odeslán před chvílí; kamera se mezitím mohla pohnout.
+   Každý snímek proto porovnáme s předchozím na malém šedém náhledu (64 px), najdeme posun obrazu
+   a o ten posun posouváme nakreslené rohy i výsledky, které dorazí se zpožděním.
+   Snímky pořízené v rychlém pohybu (rozmazané) se k výpočtu nepoužijí – drží se poslední dobrý tvar. */
+const mvC=document.createElement('canvas'),mvX=mvC.getContext('2d',{willReadFrequently:true});
+let mvPrev=null,mvCum=[0,0],mvSpeed=0;
+function mvThumb(){const w=64,h=Math.max(16,Math.round(64*H/W));mvC.width=w;mvC.height=h;mvX.drawImage(src(),0,0,w,h);
+  const d=mvX.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0;i<w*h;i++)g[i]=d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11;return{g,w,h}}
+function mvShift(a,b){
+  const R=5,{w,h}=a,C=[];let bi=0,bc=1e18;
+  for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){let c=0;
+    for(let y=R;y<h-R;y++){const o=y*w,ob=(y+dy)*w+dx;for(let x=R;x<w-R;x++)c+=Math.abs(a.g[o+x]-b.g[ob+x])}
+    C.push(c);if(c<bc){bc=c;bi=C.length-1}}
+  const n=2*R+1,ix=bi%n,iy=bi/n|0,sub=(l,m,r)=>{const d=l-2*m+r;return d>0?0.5*(l-r)/d:0};
+  const fx=ix>0&&ix<n-1?sub(C[bi-1],C[bi],C[bi+1]):0,fy=iy>0&&iy<n-1?sub(C[bi-n],C[bi],C[bi+n]):0;
+  return[(ix-R+fx)*W/w,(iy-R+fy)*H/h]}
+function shiftShape(t,dx,dy){t.x1+=dx;t.x2+=dx;t.y1+=dy;t.y2+=dy;/* u kvádru jsou rohy c a hrany jen odkazy do p8 – posouvá se jen p8 */
+  for(const v of (t.p8||t.c||[])){v[0]+=dx;v[1]+=dy}
+  if(t.edges&&!t.p8)for(const e of t.edges)for(const v of e){v[0]+=dx;v[1]+=dy}}
+function mvTick(){
+  if(mode!=='crates'||frozen||!W){mvPrev=null;mvSpeed=0;return}
+  const cur=mvThumb();
+  if(mvPrev&&mvPrev.w===cur.w&&mvPrev.h===cur.h){const [dx,dy]=mvShift(mvPrev,cur);mvCum[0]+=dx;mvCum[1]+=dy;
+    mvSpeed=mvSpeed*0.6+Math.hypot(dx,dy)*0.4;if(dx||dy)for(const t of tracks)shiftShape(t,dx,dy)}
+  mvPrev=cur}
+/* přiřazení rohů mezi snímky: stejný tvar může mít rohy očíslované od jiného rohu (kvádr je souměrný) */
+function alignSolo(t,q){
+  const d2=(A,B)=>A.reduce((s,v,i)=>s+(v[0]-B[i][0])**2+(v[1]-B[i][1])**2,0);
+  if(q.p8&&t.p8){const r2=q.p8.map((v,i)=>q.p8[(i&4)|((i+2)&3)]);if(d2(r2,t.p8)<d2(q.p8,t.p8))q.p8=r2;q.c=[4,5,6,7].map(i=>q.p8[i])}
+  else if(q.c&&t.c&&q.c.length===4){let bk=0,bd=1e18;for(let k=0;k<4;k++){const r=q.c.map((v,i)=>q.c[(i+k)%4]),d=d2(r,t.c);if(d<bd){bd=d;bk=k}}q.c=q.c.map((v,i)=>q.c[(i+bk)%4])}}
+function smoothSolo(t,q){
+  const kind=x=>(x.face?x.face.name:'')+(x.p8?'3d':'');
+  if(kind(t)!==kind(q)){t.alt=(t.alt||0)+1;if(t.alt<2)return;
+    /* jiný druh pohledu potvrzený dvakrát po sobě → převezmi nový tvar celý */
+    for(const k of ['x1','x2','y1','y2','area','asp','solo','face','exp','fitmm','ei','holes','cut'])t[k]=q[k];
+    t.c=q.c?q.c.map(v=>[...v]):null;t.p8=q.p8?q.p8.map(v=>[...v]):null;t.edges=q.edges;t.alt=0;return}
+  t.alt=0;alignSolo(t,q);
+  const sz=Math.max(20,t.x2-t.x1,t.y2-t.y1),jump=Math.hypot((q.x1+q.x2-t.x1-t.x2)/2,(q.y1+q.y2-t.y1-t.y2)/2)/sz;
+  const a=jump>0.25?1:0.6,L=(A,B)=>A.forEach((v,i)=>{v[0]+=(B[i][0]-v[0])*a;v[1]+=(B[i][1]-v[1])*a});
+  for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*a;
+  if(q.p8){if(!t.p8)t.p8=q.p8.map(v=>[...v]);else L(t.p8,q.p8);t.ei=q.ei;t.c=[4,5,6,7].map(i=>t.p8[i]);t.edges=t.ei.map(([i,j])=>[t.p8[i],t.p8[j]])}
+  else{if(!t.c)t.c=q.c.map(v=>[...v]);else L(t.c,q.c);t.p8=null;t.edges=null}
+  if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*a:q.asp;t.face=q.face;t.exp=q.exp;t.fitmm=q.fitmm;t.solo=true;t.holes=q.holes;t.cut=q.cut}
+function applyShapes(r,dw,dh,off,speed){
   if(mode==='crates')r=mergeCrates(r);
-  const f=W/dw,fy=H/dh;
-  const det=r.map(q=>({x1:q.x1*f,x2:q.x2*f,y1:q.y1*fy,y2:q.y2*fy,area:q.px*f*fy,seams:q.seams||0,asp:q.asp||0,holes:q.holes||0,cut:q.cut||null,solo:q.solo||false,face:q.face||null,exp:q.exp||0,edges:q.edges?q.edges.map(l=>l.map(v=>[v[0]*f,v[1]*fy])):null,fitmm:q.fitmm||0,c:q.c?q.c.map(v=>[v[0]*f,v[1]*fy]):null}));
+  /* snímek z rychlého pohybu je rozmazaný – nepoužít, ponechat poslední dobrý tvar (posouvá se s obrazem) */
+  if(mode==='crates'&&speed>W*0.02&&tracks.length)return;
+  const f=W/dw,fy=H/dh,ox=off?off[0]:0,oy=off?off[1]:0;
+  const P=v=>[v[0]*f+ox,v[1]*fy+oy];
+  const det=r.map(q=>{const d={x1:q.x1*f+ox,x2:q.x2*f+ox,y1:q.y1*fy+oy,y2:q.y2*fy+oy,area:q.px*f*fy,seams:q.seams||0,asp:q.asp||0,holes:q.holes||0,cut:q.cut||null,solo:q.solo||false,face:q.face||null,exp:q.exp||0,fitmm:q.fitmm||0,c:q.c?q.c.map(P):null,p8:q.p8?q.p8.map(P):null,ei:q.ei||null,edges:null};
+    if(d.p8){d.c=[4,5,6,7].map(i=>d.p8[i]);d.edges=d.ei.map(([i,j])=>[d.p8[i],d.p8[j]])}else if(q.edges)d.edges=q.edges.map(l=>l.map(P));return d});
   /* vyhlazení mezi snímky: tvar se ukáže až po 2 potvrzeních a zmizí po 4 vynecháních */
   const used=new Set();
   for(const t of tracks){
     let best=-1,bd=1e9;
     det.forEach((q,i)=>{if(used.has(i))return;const ov=Math.min(t.x2,q.x2)-Math.max(t.x1,q.x1),oy=Math.min(t.y2,q.y2)-Math.max(t.y1,q.y1);const dc=Math.abs((t.x1+t.x2)-(q.x1+q.x2))/2;if(ov>0&&oy>0&&dc<bd){bd=dc;best=i}});
-    if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*0.5:q.asp;t.holes=q.holes;t.cut=q.cut;t.solo=q.solo;t.face=q.face;t.exp=q.exp;t.edges=q.edges;t.fitmm=q.fitmm;t.hits++;t.miss=0}
+    if(best>=0&&mode==='crates'&&det[best].solo&&t.solo){used.add(best);smoothSolo(t,det[best]);t.sh=[0];t.hits++;t.miss=0}
+    else if(best>=0){const q=det[best];used.add(best);for(const k of ['x1','x2','y1','y2','area'])t[k]+=(q[k]-t[k])*0.5;if(q.c){if(!t.c)t.c=q.c.map(v=>[...v]);else for(let j=0;j<4;j++){t.c[j][0]+=(q.c[j][0]-t.c[j][0])*0.5;t.c[j][1]+=(q.c[j][1]-t.c[j][1])*0.5}}t.sh.push(q.seams);if(t.sh.length>5)t.sh.shift();if(q.asp)t.asp=t.asp?t.asp+(q.asp-t.asp)*0.5:q.asp;t.holes=q.holes;t.cut=q.cut;t.solo=q.solo;t.face=q.face;t.exp=q.exp;t.edges=q.edges;t.fitmm=q.fitmm;t.hits++;t.miss=0}
     else t.miss++;
   }
-  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,sh:[q.seams],hits:1,miss:0})});
+  det.forEach((q,i)=>{if(!used.has(i))tracks.push({...q,c:q.c?q.c.map(v=>[...v]):null,p8:q.p8?q.p8.map(v=>[...v]):null,sh:[q.seams],hits:1,miss:0})});
+  for(const t of tracks)if(t.p8){t.c=[4,5,6,7].map(i=>t.p8[i]);t.edges=t.ei.map(([i,j])=>[t.p8[i],t.p8[j]])}
   tracks=tracks.filter(t=>t.miss<=3);
   pillars=tracks.filter(t=>t.hits>=2||frozen).sort((p,q)=>p.x1-q.x1);
   const n_=mode==='crates'?crateTotal():pillars.length,word=mode==='crates'?(n_===1?'přepravka':n_>=2&&n_<=4?'přepravky':'přepravek'):mode==='poles'?(n_===1?'sloup':n_>=2&&n_<=4?'sloupy':'sloupů'):(n_===1?'sedačka':n_>=2&&n_<=4?'sedačky':'sedaček');
@@ -446,7 +496,7 @@ let lockPt=null;
 const lockFor=cw=>lockPt?{x:lockPt.x*cw/W,y:lockPt.y*cw/W}:null;
 
 /* ---------- hledání v samostatném vlákně (Web Worker) ---------- */
-let worker=null,busy=false,reqMode='';
+let worker=null,busy=false,reqMode='',reqMv=null;
 function makeWorker(){
   try{
     if(!window.Worker||!window.OffscreenCanvas||!window.createImageBitmap)return null;
@@ -491,7 +541,8 @@ onmessage=e=>{
       else{
         if(r.mode==='cols'){swatch(r.sw);if(r.mask){mx.putImageData(r.mask,0,0);hasMask=true}}
         else hasMask=false;
-        applyShapes(r.list,r.DW,r.DH);
+        if(r.mode==='crates'&&reqMv)applyShapes(r.list,r.DW,r.DH,[mvCum[0]-reqMv[0],mvCum[1]-reqMv[1]],reqMv[2]);
+        else applyShapes(r.list,r.DW,r.DH);
       }
       list();
     };
@@ -502,7 +553,7 @@ onmessage=e=>{
 async function detect(){
   if(worker){
     if(busy)return;
-    busy=true;reqMode=mode;
+    busy=true;reqMode=mode;reqMv=[mvCum[0],mvCum[1],mvSpeed];
     try{
       const SH=stairsH(),[CW,CH]=crateSize(),w=mode==='stairs'?120:mode==='crates'?CW:DW,h=mode==='stairs'?SH:mode==='crates'?CH:DH;
       const bmp=await createImageBitmap(src(),{resizeWidth:w,resizeHeight:h,resizeQuality:'low'});
@@ -544,7 +595,7 @@ function pickColor(p){
 /* šikmý pohled na celou přepravku: hledá se poloha a natočení skutečného kvádru E2
    (600 × 400 × 200 mm) před kamerou tak, aby se jeho obrys promítl přesně na obrys přepravky
    ve snímku. Rohy jsou pak promítnuté rohy kvádru, včetně toho skrytého uvnitř obrysu. */
-function fitE2Box(H6,DW,DH,f){
+function fitE2Box(H6,DW,DH,f,HU,G){
   const cx=DW/2,cy=DH/2,X=[];
   for(const z of [0,E2.H])for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]])X.push([x*E2.L/2,y*E2.W/2,z]);
   const rot=(ps,th,ro)=>{const a=[[Math.cos(ps),-Math.sin(ps),0],[Math.sin(ps),Math.cos(ps),0],[0,0,1]];
@@ -558,20 +609,36 @@ function fitE2Box(H6,DW,DH,f){
     for(let i=s.length-1;i>=0;i--){const p=s[i];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
     return lo.slice(0,-1).concat(up.slice(0,-1))};
   const near=(p,Q)=>{let b=1e18;for(const q of Q){const d=(p[0]-q[0])**2+(p[1]-q[1])**2;if(d<b)b=d}return Math.sqrt(b)};
-  const cost=p=>{const P=project(p);if(P.some(v=>!v))return 1e9;const Hp=hullOf(P);
-    let s=0;for(const h of H6)s+=near(h,Hp);for(const h of Hp)s+=near(h,H6);return s/(H6.length+Hp.length)};
+  /* shoda obrysů: plocha, kterou kvádr a skutečný obrys nesdílejí (konvexní ořez), převedená na px
+     průměrné odchylky hrany; malá váha i na vzdálenost rohů, aby rohy seděly na rozích */
+  const ar=P=>{let s=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];s+=a[0]*b[1]-b[0]*a[1]}return s/2};
+  const H0=HU||H6,Hc=ar(H0)<0?H0.slice().reverse():H0,Ha=Math.abs(ar(Hc));let per=0;for(let i=0;i<Hc.length;i++)per+=Math.hypot(Hc[(i+1)%Hc.length][0]-Hc[i][0],Hc[(i+1)%Hc.length][1]-Hc[i][1]);
+  const clip=(S,C)=>{let O=S;for(let i=0;i<C.length&&O.length;i++){const a=C[i],b=C[(i+1)%C.length],I=O;O=[];
+    for(let j=0;j<I.length;j++){const p=I[j],q=I[(j+1)%I.length],sp=cr(a,b,p),sq=cr(a,b,q);
+      if(sp>=0)O.push(p);if((sp>=0)!==(sq>=0)){const t=sp/(sp-sq);O.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}}}return O};
+  const cost=p=>{const P=project(p);if(P.some(v=>!v))return 1e9;let Hp=hullOf(P);if(ar(Hp)<0)Hp=Hp.reverse();
+    const inter=Math.abs(ar(clip(Hp,Hc))),xor=Math.abs(ar(Hp))+Ha-2*inter;
+    let s=0;for(const h of H6)s+=near(h,Hp);let c=xor/per+0.5*s/H6.length;if(p.geo)return c;
+    /* vnitřní hrany: horní okraj přepravky (otevřený, vždy vidět) musí ležet na hraně jasu ve fotce */
+    if(G){let g=0,n=0;for(const [a,b] of [[4,5],[5,6],[6,7],[7,4]])for(let t=0.1;t<0.95;t+=0.1){const x=Math.round(P[a][0]+(P[b][0]-P[a][0])*t),y=Math.round(P[a][1]+(P[b][1]-P[a][1])*t);
+      if(x>=0&&y>=0&&x<DW&&y<DH){g+=G[y*DW+x];n++}}if(n)c-=4*g/n}
+    return c};
   /* počáteční odhad: střed obrysu, vzdálenost z velikosti obrysu, mřížka natočení a sklonu */
   let mx=0,my=0;for(const h of H6){mx+=h[0];my+=h[1]}mx/=H6.length;my/=H6.length;
   let span=0;for(const a of H6)for(const b of H6)span=Math.max(span,Math.hypot(a[0]-b[0],a[1]-b[1]));
   const Z0=f*Math.hypot(E2.L,E2.W)/span;
-  let best=null,bc=1e9;
+  const seeds=[];
   for(let ps=0;ps<Math.PI;ps+=Math.PI/12)for(const th of [0.35,0.6,0.85,1.1,1.35])for(const zk of [0.8,1,1.25]){
-    const Z=Z0*zk,p=[ps,th,0,(mx-cx)*Z/f,(my-cy)*Z/f,Z],c=cost(p);if(c<bc){bc=c;best=p}}
-  /* doladění metodou Nelder–Mead */
+    const Z=Z0*zk,p=[ps,th,0,(mx-cx)*Z/f,(my-cy)*Z/f,Z];seeds.push([cost(p),p])}
+  seeds.sort((a,b)=>a[0]-b[0]);
+  /* doladění metodou Nelder–Mead z několika nejlepších startů (proti uvíznutí ve špatné poloze) */
   const sc=[0.15,0.15,0.1,Z0*0.05,Z0*0.05,Z0*0.08];
+  /* živá kamera: poloha z minulého snímku je nejlepší start (rychlejší a bez přeskakování mezi polohami) */
+  const prev=fitE2Box.prev;fitE2Box.prev=null;
+  const nm=(best,iters)=>{
   let S=[best];for(let i=0;i<6;i++){const p=best.slice();p[i]+=sc[i];S.push(p)}
   let F=S.map(cost);
-  for(let it=0;it<600;it++){
+  for(let it=0;it<iters;it++){
     const o=F.map((v,i)=>i).sort((a,b)=>F[a]-F[b]);S=o.map(i=>S[i]);F=o.map(i=>F[i]);
     const c=[0,1,2,3,4,5].map(j=>S.slice(0,6).reduce((s,p)=>s+p[j],0)/6),w=S[6];
     const pt=k=>c.map((v,j)=>v+k*(w[j]-v));
@@ -580,7 +647,15 @@ function fitE2Box(H6,DW,DH,f){
     else if(fr<F[5]){S[6]=r;F[6]=fr}
     else{const k=pt(0.5),fk=cost(k);if(fk<F[6]){S[6]=k;F[6]=fk}else{for(let i=1;i<7;i++){S[i]=S[i].map((v,j)=>S[0][j]+(v-S[0][j])*0.5);F[i]=cost(S[i])}}}
   }
-  const bi=F.indexOf(Math.min(...F)),p=S[bi],P=project(p);
+  const bi=F.indexOf(Math.min(...F));return[F[bi],S[bi]]};
+  let res=null;const picked=[];
+  if(prev){const pp=prev.slice();pp[3]+=(mx-prev[6])*pp[5]/f;pp[4]+=(my-prev[7])*pp[5]/f;pp.length=6;const r=nm(pp,250);if(r[0]<seeds[0][0]*0.8)res=r}
+  if(!res)for(const [,sp] of seeds){if(picked.length>=4)break;
+    /* různé starty: natočení se musí lišit aspoň o 25° */
+    if(picked.some(q=>{const d=Math.abs(q[0]-sp[0])%Math.PI;return Math.min(d,Math.PI-d)<0.44&&Math.abs(q[1]-sp[1])<0.3}))continue;
+    picked.push(sp);const r=nm(sp.slice(),350);if(!res||r[0]<res[0])res=r}
+  {const r=nm(res[1],250);if(r[0]<res[0])res=r}
+  const Fb=res[0],p=res[1],P=project(p);fitE2Box.prev=[...p,mx,my];
   /* viditelnost stěn: stěna je vidět, když míří ke kameře */
   const R=rot(p[0],p[1],p[2]),C3=X.map(v=>{const q=[0,1,2].map(i=>R[i][0]*v[0]+R[i][1]*v[1]+R[i][2]*v[2]);return[q[0]+p[3],q[1]+p[4],q[2]+p[5]]});
   const faces=[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
@@ -588,19 +663,31 @@ function fitE2Box(H6,DW,DH,f){
   const vis=faces.map(fc=>{if(fc[0]===4&&fc[1]===5)return true;/* horní stěna je otevřená – okraj je vidět vždy */
     const fcx=fc.reduce((s,i)=>[s[0]+C3[i][0]/4,s[1]+C3[i][1]/4,s[2]+C3[i][2]/4],[0,0,0]),n=[fcx[0]-ctr[0],fcx[1]-ctr[1],fcx[2]-ctr[2]];
     return n[0]*fcx[0]+n[1]*fcx[1]+n[2]*fcx[2]<0});
-  const edges=[];
+  const ei=[];
   for(const [a,b] of [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]){
-    const ok=faces.some((fc,i)=>vis[i]&&fc.includes(a)&&fc.includes(b)&&(i!==1||(a>=4&&b>=4)));if(ok)edges.push([P[a],P[b]])}
-  const len=Math.hypot(P[5][0]-P[4][0],P[5][1]-P[4][1]);
-  return{top:[4,5,6,7].map(i=>[P[i][0],P[i][1]]),edges:edges.map(e=>e.map(v=>[v[0],v[1]])),err:F[bi],mm:F[bi]*E2.L/Math.max(1,len)};
+    const ok=faces.some((fc,i)=>vis[i]&&fc.includes(a)&&fc.includes(b)&&(i!==1||(a>=4&&b>=4)));if(ok)ei.push([a,b])}
+  const pg=p.slice();pg.geo=1;const Fg=cost(pg);
+  const p8=P.map(v=>[v[0],v[1]]);
+  return{top:[4,5,6,7].map(i=>p8[i]),p8,ei,edges:ei.map(([a,b])=>[p8[a],p8[b]]),err:Fg,mm:Fg*E2.L/Math.max(1,Math.hypot(P[5][0]-P[4][0],P[5][1]-P[4][1]))};
 }
 /* ---------- samostatná přepravka (leží volně, celá v záběru) ----------
    Obrys červené plochy → konvexní obal → mnohoúhelník se 4 nebo 6 rohy. Rohy se pak porovnají
    se skutečnými rozměry E2 (600 × 400 × 200 mm) přes model kamery (quadGeom):
    - 4 rohy: je vidět jedna stěna – delší bok 600 × 200, kratší bok 400 × 200, nebo shora 600 × 400,
    - 6 rohů: šikmý pohled na celou přepravku – horní okraj 600 × 400 a dva spodní rohy. */
-function detCrateSilhouette(m,DW,DH,f){
+function detCrateSilhouette(m0,DW,DH,f,gray){
+  /* lesklá hrana okraje (světlá, málo sytá) umí přepravku rozdělit na dvě části – spojí je uzavření
+     masky o 4 px (rozšíření a zúžení), obrys pak zůstává na skutečném okraji */
   const N=DW*DH,lab=new Int32Array(N),st=[];let best=null,id=0;
+  const m=(()=>{const R=4;
+    /* oddělitelný čtvercový filtr: max/min v řádku, pak ve sloupci (počítá se přes průběžné součty) */
+    const pass=(src,dil)=>{const t=new Uint8Array(N),o=new Uint8Array(N);
+      for(let y=0;y<DH;y++){let c=0;const r=y*DW;for(let x=-R;x<DW;x++){if(x+R<DW)c+=src[r+x+R];if(x-R-1>=0)c-=src[r+x-R-1];
+        if(x>=0){const w=Math.min(DW-1,x+R)-Math.max(0,x-R)+1;t[r+x]=dil?(c>0?1:0):(c===w?1:0)}}}
+      for(let x=0;x<DW;x++){let c=0;for(let y=-R;y<DH;y++){if(y+R<DH)c+=t[(y+R)*DW+x];if(y-R-1>=0)c-=t[(y-R-1)*DW+x];
+        if(y>=0){const w=Math.min(DH-1,y+R)-Math.max(0,y-R)+1;o[y*DW+x]=dil?(c>0?1:0):(c===w?1:0)}}}
+      return o};
+    return pass(pass(m0,true),false)})();
   for(let i=0;i<N;i++){
     if(!m[i]||lab[i])continue;id++;lab[i]=id;st.push(i);let n=0,x1=DW,x2=0,y1=DH,y2=0;
     while(st.length){const j=st.pop(),x=j%DW,y=j/DW|0;n++;if(x<x1)x1=x;if(x>x2)x2=x;if(y<y1)y1=y;if(y>y2)y2=y;
@@ -671,15 +758,24 @@ function detCrateSilhouette(m,DW,DH,f){
   const box=c=>{const xs=c.map(p=>p[0]),ys=c.map(p=>p[1]);return{x1:Math.min(...xs),x2:Math.max(...xs),y1:Math.min(...ys),y2:Math.max(...ys)}};
   /* plochý pohled na jednu stěnu */
   /* (čtyřúhelník pokryje skoro celý obal a v prostoru dává obdélník stěny E2 – pravé úhly a správný poměr) */
-  if(g4&&area(q4)>ha*0.9&&g4.err<0.15)return{...box(g4.c),px:best.n,c:g4.c,asp:g4.asp,exp:g4.face.a,face:g4.face,solo:true,holes:0};
+  /* (otvory = podíl ne-červených pixelů uvnitř obrysu; u čistého pohledu na bok nebo shora jsou vidět úchyty,
+     průduchy a dno, u šikmého pohledu přes okraj je obrys téměř plný) */
+  let n0=0;for(let i=0;i<N;i++)if(lab[i]===best.id&&m0[i])n0++;const holesF=1-n0/Math.max(1,ha);
+  if(g4&&area(q4)>ha*0.9&&g4.err<0.06&&holesF>0.22){fitE2Box.prev=null;return{...box(g4.c),px:best.n,c:g4.c,asp:g4.asp,exp:g4.face.a,face:g4.face,solo:true,holes:0}}
   /* šikmý pohled: šestiúhelníkový obrys → poloha skutečného kvádru E2 */
-  const h6=refine(reduce(hull,6)),bx=fitE2Box(h6,DW,DH,f);
-  return{...box(h6),px:best.n,c:bx.top,edges:bx.edges,fitmm:bx.mm,asp:0,exp:0,face:{name:'celá přepravka',dims:'600 × 400 × 200',a:E2.L/E2.W,ref:E2.L},solo:true,holes:0};
+  /* mapa hran jasu (Sobel, rozostřená o 1 px, normovaná na 90. percentil uvnitř obrysu) */
+  const edgeMap=()=>{if(!gray)return null;const E=new Float32Array(N),G=new Float32Array(N);
+    for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){const i=y*DW+x,gx=gray[i-DW+1]+2*gray[i+1]+gray[i+DW+1]-gray[i-DW-1]-2*gray[i-1]-gray[i+DW-1],gy=gray[i+DW-1]+2*gray[i+DW]+gray[i+DW+1]-gray[i-DW-1]-2*gray[i-DW]-gray[i-DW+1];E[i]=Math.hypot(gx,gy)}
+    for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){const i=y*DW+x;G[i]=Math.max(E[i],E[i-1],E[i+1],E[i-DW],E[i+DW])}
+    const v=[];for(let y=best.y1;y<=best.y2;y+=2)for(let x=best.x1;x<=best.x2;x+=2)v.push(G[y*DW+x]);v.sort((a,b)=>a-b);const p90=Math.max(1,v[Math.floor(v.length*0.9)]||1);
+    for(let i=0;i<N;i++)G[i]=Math.min(1,G[i]/p90);return G};
+  const h6=refine(reduce(hull,6)),bx=fitE2Box(h6,DW,DH,f,hull,edgeMap());
+  return{...box(h6),px:best.n,c:bx.top,edges:bx.edges,p8:bx.p8,ei:bx.ei,fitmm:bx.mm,asp:0,exp:0,face:{name:'celá přepravka',dims:'600 × 400 × 200',a:E2.L/E2.W,ref:E2.L},solo:true,holes:0};
 }
 function detOneCrate(d,DW,DH,lk,fk){
   const N=DW*DH,m=new Uint8Array(N),g=new Float32Array(N);
   for(let i=0;i<N;i++){const r=d[i*4],gg=d[i*4+1],b=d[i*4+2],q=hsv(r,gg,b),hh=Math.min(q[0],360-q[0]);m[i]=hh<12&&q[1]>0.72&&q[2]>0.3?1:0;g[i]=0.299*r+0.587*gg+0.114*b}
-  {const sil=detCrateSilhouette(m,DW,DH,(fk||0.751)*Math.max(DW,DH));if(sil)return[sil]}
+  {const sil=detCrateSilhouette(m,DW,DH,(fk||0.751)*Math.max(DW,DH),g);if(sil)return[sil]}
   const gx=new Float32Array(N),gy=new Float32Array(N);
   for(let y=1;y<DH-1;y++)for(let x=1;x<DW-1;x++){const i=y*DW+x;
     gx[i]=(g[i-DW+1]+2*g[i+1]+g[i+DW+1]-g[i-DW-1]-2*g[i-1]-g[i+DW-1])/4;
@@ -1421,6 +1517,7 @@ function draw(t){
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
   if(W){
     ctx.drawImage(src(),0,0,cv.width,cv.height);
+    mvTick();
     if((mode==='cols'||mode==='stairs'||mode==='poles'||mode==='crates')&&t-lastDet>(frozen?400:(worker?60:130))){lastDet=t;detect();if(!worker)list()}
     if(mode==='cols'||mode==='poles'||mode==='crates')drawPillars();
     if(mode==='stairs')drawSteps();
