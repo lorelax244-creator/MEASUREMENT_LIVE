@@ -655,7 +655,7 @@ function e2Fit(C,gx,gy,DW,DH,f,lenMM,cut){
           /* úhel kamery: spodní hrana smí být od horní odkloněná nejvýš o 3° (bok je nízký, perspektiva malá) */
           if(Math.hypot(pAb[0]-A[0],pAb[1]-A[1])<0.12*L0||Math.hypot(pOb[0]-Oi[0],pOb[1]-Oi[1])<0.12*L0)continue;
           {const bx=pOb[0]-pAb[0],by=pOb[1]-pAb[1],bl=Math.hypot(bx,by);if(!bl||Math.abs(bx/bl*ty-by/bl*tx)>Math.sin(3*Math.PI/180))continue}
-          const sc=frac(pAb,pOb)+frac(Oi,pOb)+0.5*frac(A,pAb)-0.3*Math.abs(dt);
+          const sc=frac(pAb,pOb)+frac(Oi,pOb)+0.5*frac(A,pAb)-1.0*Math.abs(dt);
           if(sc>bs){bs=sc;best=right?[Oi,A,pAb,pOb]:[A,Oi,pOb,pAb]}
         }
       }
