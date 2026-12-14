@@ -55,6 +55,13 @@ h2{font-size:20px;margin:12px 0 8px}
 #list li{display:flex;align-items:center;gap:10px;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px}
 #list .v{font-size:22px;font-weight:800;color:var(--acc);flex:1}
 #list .v.p{color:var(--col);font-size:18px}
+#list .v.q{color:#5be37a;font-size:18px}
+#list li.off .v.q{color:var(--mut);text-decoration:line-through}
+.seg button.g[aria-pressed=true]{border-color:#5be37a;color:#5be37a}
+#numPanel{display:none;margin:4px 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--pan)}
+#sum{font-size:44px;font-weight:800;color:#5be37a;line-height:1;margin:2px 0 6px;overflow-wrap:anywhere}
+#sum small{font-size:16px;color:var(--mut);font-weight:400}
+#numStat{color:var(--mut);font-size:14px;margin:0}
 #list .n{color:var(--mut);font-size:13px;width:2.2em}
 #list small{color:var(--mut);font-size:15px;font-weight:400}
 ul.tips{padding-left:20px;color:var(--mut);margin:0}
@@ -64,7 +71,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 2.5</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 2.6</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -92,8 +99,14 @@ ul.tips li{margin:4px 0}
   <button id="mCols" class="c" aria-pressed="false">4 · Sedačky</button>
   <button id="mStairs" class="c" aria-pressed="false">5 · Schody</button>
   <button id="mPoles" class="c" aria-pressed="false">6 · Sloupy</button>
+  <button id="mNums" class="g" aria-pressed="false">7 · Součet čísel</button>
 </div>
 <p id="hint"></p>
+
+<div id="numPanel" aria-live="polite">
+  <div id="sum"><small>Součet</small><br>0</div>
+  <p id="numStat"></p>
+</div>
 
 <div id="colPanel">
   <div id="count">0 <small>sedaček</small></div>
@@ -166,6 +179,10 @@ ul.tips li{margin:4px 0}
     <li>Dvojitý sloup s mezerou uprostřed: posuň citlivost doprava a rozdělí se na dva. Doleva se spojí v jeden.</li>
     <li>Vzdálenost od objektivu se počítá z velikosti reference. Napoprvé je to odhad podle typického objektivu. Pro přesnost dej referenci do známé vzdálenosti (třeba 50 cm podle metru), zkalibruj, ťukni na <b>Zpřesnit</b> a zadej ji. Telefon si to zapamatuje.</li>
     <li>Rozměry platí jen pro sedačky ve stejné vzdálenosti jako reference.</li>
+    <li>Součet čísel: aplikace přečte všechna čísla v záběru a sečte je. Pro přesný součet obraz zmraz, čísla se pak přečtou jednou a nebudou poskakovat.</li>
+    <li>Číslo, které do součtu nepatří (třeba datum nebo číslo stránky), vyřadíš ťuknutím na jeho rámeček nebo v seznamu. Dalším ťuknutím ho vrátíš.</li>
+    <li>Desetinnou čárku i tečku bere jako desetinnou. Nejlépe čte tištěná čísla, rovně a zblízka, při dobrém světle. Ručně psaná čísla čte hůř.</li>
+    <li>Čtení čísel běží přímo v telefonu. Poprvé se stáhne čtečka písma (asi 5 MB), obraz se nikam neodesílá.</li>
   </ul>
 </section>
 
@@ -204,6 +221,7 @@ function hint(){
   if(!running)h='Začni tlačítkem <b>Spustit kameru</b>.';
   else if(mode==='cal')h=ref.length<2?`Ťukni na <b>${ref.length?'druhý':'první'}</b> konec reference (${fmt(refMM())} mm).`:'Reference je nastavená.';
   else if(mode==='crates')h=lockPt?'Zaměřuji přepravku, na kterou jsi ťukl. Ťuknutím vybereš jinou.':'Namiř na červené přepravky E2. Zaměřím jednu přepravku podle řady otvorů v jejím boku, i pod úhlem. Ťuknutím vybereš, kterou.';
+  else if(mode==='nums')h=nums.length?'Sčítám čísla v záběru (zelené rámečky). Ťuknutím na číslo ho vyřadíš ze součtu nebo vrátíš.'+(frozen?'':' Pro přesný součet obraz zmraz.'):'Namiř na čísla, která chceš sečíst. Drž telefon rovně a zblízka.';
   else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
@@ -213,18 +231,20 @@ function hint(){
 }
 function setMode(m){
   mode=m;
-  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles']])$('#'+id).setAttribute('aria-pressed',m===v);
+  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles'],['mNums','nums']])$('#'+id).setAttribute('aria-pressed',m===v);
   const det=m==='cols'||m==='stairs'||m==='poles'||m==='crates';
   $('#colPanel').style.display=det?'block':'none';
+  $('#numPanel').style.display=m==='nums'?'block':'none';
+  nums=[];numOff=[];numKey=-1;if(m==='nums')loadOcr();
   $('#cRow').style.display=m==='cols'?'flex':'none';
   $('#crRow').style.display=m==='crates'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
   $('#sensLbl').textContent=m==='cols'||m==='crates'?'Tolerance barvy':'Citlivost';
   $('#bCrateCal').style.display=m==='crates'?'block':'none';
-  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky'}[m];
-  $('#fsCount').classList.toggle('on',det);
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky',nums:'Součet čísel'}[m];
+  $('#fsCount').classList.toggle('on',det||m==='nums');
   pillars=[];tracks=[];hasMask=false;steps=[];stepHist=[];lockPt=null;
-  $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů',crates:'přepravek'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';
+  $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů',crates:'přepravek'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';if(m==='nums')showSum();
   pend=null;hint();list();
 }
 function setColMode(c){
@@ -827,6 +847,82 @@ function drawSteps(){
   });
 }
 /* ---------- kreslení ---------- */
+/* ---------- součet čísel (čtení písma Tesseract.js, běží v telefonu) ---------- */
+let ocr=null,ocrLoad=null,ocrBusy=false,ocrErr='',lastOcr=0,freezeNo=0,numKey=-1,nums=[],numOff=[];
+const oc=document.createElement('canvas'),ox=oc.getContext('2d',{willReadFrequently:true});
+function loadOcr(){
+  if(ocr||ocrLoad)return ocrLoad;
+  ocrErr='';numStat('Připravuji čtení čísel… (poprvé se stahuje asi 5 MB)');
+  ocrLoad=new Promise((res,rej)=>{
+    if(window.Tesseract)return res();
+    const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+    sc.onload=res;sc.onerror=()=>{sc.remove();rej(new Error('net'))};document.head.appendChild(sc);
+  }).then(()=>Tesseract.createWorker('eng',1)).then(async w=>{
+    /* 11 = řídký text: čísla roztroušená po záběru, ne souvislý odstavec */
+    await w.setParameters({tessedit_pageseg_mode:'11',user_defined_dpi:'150'});
+    ocr=w;numStat('');
+  }).catch(e=>{ocrLoad=null;ocrErr='Čtečku čísel se nepodařilo stáhnout. Zkontroluj internet a přepni režim znovu.';numStat(ocrErr)});
+  return ocrLoad;
+}
+function numStat(t){const el=$('#numStat');if(el.textContent!==t)el.textContent=t}
+/* z textu jednoho slova vytáhne čísla: 12 · -3 · 4,5 · 1.25 · 1 250 se nespojí (mezera = dvě slova) */
+function parseNums(txt){
+  const out=[],t=txt.replace(/[−–—]/g,'-').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g,'0');
+  for(const m of t.matchAll(/(-?)(\d+)(?:[.,](\d+))?/g)){
+    const d=m[3]?m[3].length:0,v=parseFloat((m[1]||'')+m[2]+(d?'.'+m[3]:''));
+    if(isFinite(v))out.push({v,d,txt:m[0]});
+  }
+  return out;
+}
+function ocrTick(t){
+  if(!ocr||ocrBusy||!W)return;
+  if(frozen?numKey===freezeNo:t-lastOcr<500)return;
+  const key=freezeNo,sc_=Math.min(1,1600/Math.max(W,H));
+  oc.width=Math.round(W*sc_);oc.height=Math.round(H*sc_);ox.drawImage(src(),0,0,oc.width,oc.height);
+  ocrBusy=true;if(!nums.length)numStat('Čtu čísla…');
+  ocr.recognize(oc,{},{blocks:true,text:false}).then(({data})=>{
+    ocrBusy=false;lastOcr=performance.now();
+    if(mode!=='nums'||key!==freezeNo)return;
+    numKey=key;
+    const found=[];
+    for(const b of data.blocks||[])for(const pa of b.paragraphs)for(const l of pa.lines)for(const w of l.words){
+      if(w.confidence<50)continue;
+      const bb=w.bbox,r={x1:bb.x0/sc_,y1:bb.y0/sc_,x2:bb.x1/sc_,y2:bb.y1/sc_};
+      for(const n of parseNums(w.text))found.push({...n,...r,conf:w.confidence});
+    }
+    found.sort((a,b)=>Math.abs(a.y1-b.y1)>(a.y2-a.y1)/2?a.y1-b.y1:a.x1-b.x1);
+    for(const q of found)q.off=numOff.some(p=>p.x>=q.x1&&p.x<=q.x2&&p.y>=q.y1&&p.y<=q.y2);
+    nums=found;numStat(found.length?'':frozen?'V zmrazeném obraze jsem žádné číslo nepřečetla. Zkus to blíž nebo s lepším světlem.':'');
+    showSum();list();hint();
+  }).catch(()=>{ocrBusy=false;lastOcr=performance.now()});
+}
+const numDec=()=>nums.reduce((m,q)=>q.off?m:Math.max(m,q.d),0);
+const numSum=()=>{const d=numDec(),f=10**d;return Math.round(nums.reduce((s_,q)=>q.off?s_:s_+Math.round(q.v*f),0))/f};
+function showSum(){
+  const txt=fmt(numSum(),numDec());
+  $('#sum').innerHTML='<small>Součet</small><br>'+txt;
+  $('#fsCount').textContent='Σ '+txt;
+}
+function toggleNum(q){
+  if(!q)return;
+  const c={x:(q.x1+q.x2)/2,y:(q.y1+q.y2)/2};
+  if(q.off)numOff=numOff.filter(p=>!(p.x>=q.x1&&p.x<=q.x2&&p.y>=q.y1&&p.y<=q.y2));else numOff.push(c);
+  q.off=!q.off;showSum();list();
+}
+function tapNum(p){
+  const pad=12/s,q=nums.find(q=>p.x>=q.x1-pad&&p.x<=q.x2+pad&&p.y>=q.y1-pad&&p.y<=q.y2+pad);
+  if(q)toggleNum(q);
+}
+function drawNums(){
+  const k=s*dpr;
+  nums.forEach(q=>{
+    const x=q.x1*k,y=q.y1*k,w=(q.x2-q.x1)*k,h=(q.y2-q.y1)*k,col=q.off?'#9fb5b8':'#5be37a';
+    ctx.lineWidth=4*dpr;ctx.strokeStyle='#000a';ctx.strokeRect(x-3*dpr,y-3*dpr,w+6*dpr,h+6*dpr);
+    ctx.lineWidth=2*dpr;ctx.strokeStyle=col;ctx.strokeRect(x-3*dpr,y-3*dpr,w+6*dpr,h+6*dpr);
+    if(q.off){ctx.beginPath();ctx.moveTo(x-3*dpr,y+h+3*dpr);ctx.lineTo(x+w+3*dpr,y-3*dpr);ctx.stroke()}
+    tag(fmt(q.v,q.d),x+w/2,y-18*dpr,col);
+  });
+}
 function seg(a,b,col,label){
   const k=s*dpr;
   ctx.lineWidth=3*dpr;ctx.strokeStyle='#000a';
@@ -878,6 +974,7 @@ function draw(t){
     if((mode==='cols'||mode==='stairs'||mode==='poles'||mode==='crates')&&t-lastDet>(frozen?400:(worker?60:130))){lastDet=t;detect();if(!worker)list()}
     if(mode==='cols'||mode==='poles'||mode==='crates')drawPillars();
     if(mode==='stairs')drawSteps();
+    if(mode==='nums'){ocrTick(t);drawNums()}
     const k=mmPerPx();
     if(mode==='cal'){
       if(ref.length===2)seg(ref[0],ref[1],'#3fd0e0',fmt(refMM())+' mm');
@@ -916,6 +1013,12 @@ function list(){
       return `<li><span class="n">${i+1}.</span><span class="v p">${ci.n>1?`stoh ≈ ${ci.n} ks <small>(${ci.side})</small>`:ci.face+' <small>'+ci.dims+' mm</small>'}${ci.cut?' <small>· částečně mimo záběr, roh na okraji fotky</small>':''}${ci.asp?` <small>· poměr z fotky ${fmt(ci.asp,2)}, E2 ${fmt(ci.exp,2)} (odchylka ${fmt(Math.abs(ci.asp/ci.exp-1)*100,0)} %)</small>`:''} <small>· ≈ ${fmt(dc/100,1)} m od objektivu</small></span></li>`}).join('')
       +`<li><span class="v p">Celkem ${crateTotal()} ks</span></li>`
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
+  }else if(mode==='nums'){
+    $('#listTitle').textContent='Sčítaná čísla';
+    const on=nums.filter(q=>!q.off),d=numDec();
+    h=nums.length?nums.map((q,i)=>`<li class="${q.off?'off':''}"><span class="n">${i+1}.</span><span class="v q">${fmt(q.v,q.d)}${q.off?' <small>· vyřazeno</small>':''}</span><button data-n="${i}" aria-label="${q.off?'Vrátit':'Vyřadit'} číslo ${i+1}">${q.off?'↺':'✕'}</button></li>`).join('')
+      +`<li><span class="v q">Součet ${fmt(numSum(),d)} <small>(${on.length} ${on.length===1?'číslo':on.length>=2&&on.length<=4?'čísla':'čísel'})</small></span></li>`
+      :'<li style="color:var(--mut)">Zatím žádné číslo.</li>';
   }else if(mode==='cols'||mode==='poles'){
     $('#listTitle').textContent=mode==='poles'?'Sloupy':'Sedačky';
     h=pillars.length?pillars.map((q,i)=>{
@@ -963,6 +1066,7 @@ cv.addEventListener('pointerdown',e=>{
   e.preventDefault();
   const p=toImg(e);
   if(mode==='crates'){lockPt=p;tracks=[];pillars=[];hint();return}
+  if(mode==='nums'){tapNum(p);return}
   if(mode==='stairs'||mode==='poles')return;
   if(mode==='cols'){pickColor(p);return}
   cv.setPointerCapture(e.pointerId);
@@ -993,12 +1097,13 @@ async function toggleFs(){
 }
 $('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
 $('#fsFreeze').onclick=()=>$('#bFreeze').click();
-$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles'];setMode(o[(o.indexOf(mode)+1)%o.length])};
+$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles','nums'];setMode(o[(o.indexOf(mode)+1)%o.length])};
 document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
   if(!frozen){still.width=W;still.height=H;sx.drawImage(video,0,0,W,H);frozen=true}
   else frozen=false;
+  freezeNo++;numKey=-1;numOff=[];if(mode==='nums'){nums=[];list();hint()}
   badge();
 };
 
@@ -1046,6 +1151,7 @@ $('#mCols').onclick=()=>setMode('cols');
 $('#mStairs').onclick=()=>setMode('stairs');
 $('#mCrates').onclick=()=>setMode('crates');
 $('#mPoles').onclick=()=>setMode('poles');
+$('#mNums').onclick=()=>setMode('nums');
 $('#cAuto').onclick=()=>setColMode('auto');
 for(const [id,v] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+id).onclick=()=>{
   crateSide=v;for(const [j,w] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+j).setAttribute('aria-pressed',v===w);
@@ -1056,7 +1162,7 @@ $('#cColor').onclick=()=>setColMode('color');
 try{const v=localStorage.getItem('refSel');if(v&&[...$('#refSel').options].some(o=>o.value===v))$('#refSel').value=v;$('#own').style.display=$('#refSel').value==='own'?'flex':'none'}catch(e){}
 $('#refSel').onchange=()=>{try{localStorage.setItem('refSel',$('#refSel').value)}catch(e){}$('#own').style.display=$('#refSel').value==='own'?'flex':'none';list();hint()};
 $('#ownMm').oninput=()=>{list();hint()};
-$('#list').onclick=e=>{const b=e.target.closest('button[data-i],button[data-a]');if(!b)return;if(b.dataset.a!==undefined)archived.splice(+b.dataset.a,1);else lines.splice(+b.dataset.i,1);list()};
+$('#list').onclick=e=>{const b=e.target.closest('button[data-i],button[data-a],button[data-n]');if(!b)return;if(b.dataset.n!==undefined){toggleNum(nums[+b.dataset.n]);return}if(b.dataset.a!==undefined)archived.splice(+b.dataset.a,1);else lines.splice(+b.dataset.i,1);list()};
 $('#bUndo').onclick=()=>{if(pend)pend=null;else if(lines.length)lines.pop();else if(ref.length)ref.pop();if(mode==='meas'&&!mmPerPx())setMode('cal');list();hint()};
 $('#bClear').onclick=()=>{lines=[];archived=[];pend=null;list();hint()};
 $('#bReset').onclick=()=>{archiveLines();ref=[];setMode('cal')};
