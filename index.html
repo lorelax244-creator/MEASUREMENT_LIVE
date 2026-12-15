@@ -68,6 +68,16 @@ h2{font-size:20px;margin:12px 0 8px}
 #handOut small{font-size:18px;color:var(--ink);font-weight:600}
 #handStat{color:var(--mut);font-size:14px;margin:0}
 #list .v.h{color:#ffa94d;font-size:18px}
+.seg button.b{border-color:#ff6bcb}
+.seg button.b[aria-pressed=true]{border-color:#ff6bcb;color:#ff6bcb;background:#ff6bcb22}
+.seg button .new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;background:#ff6bcb;color:#000;font-size:11px;font-weight:800;vertical-align:middle}
+#bodyPanel{display:none;margin:4px 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--pan)}
+#bodyOut{font-size:34px;font-weight:800;color:#ff6bcb;line-height:1.15;margin:2px 0 6px}
+#bodyOut small{font-size:18px;color:var(--ink);font-weight:600}
+#bodyRow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+#bodyRow button{flex:1 1 auto}
+#bodyStat{color:var(--mut);font-size:14px;margin:0}
+#list .v.b{color:#ff6bcb;font-size:18px}
 #list .n{color:var(--mut);font-size:13px;width:2.2em}
 #list small{color:var(--mut);font-size:15px;font-weight:400}
 ul.tips{padding-left:20px;color:var(--mut);margin:0}
@@ -77,7 +87,7 @@ ul.tips li{margin:4px 0}
 </head>
 <body>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 3.4</span></h1>
+  <h1>Měření objektů<span class="ver">živá verze 3.5</span></h1>
   <button id="torch" aria-pressed="false" hidden>Svítilna</button>
 </header>
 
@@ -107,6 +117,7 @@ ul.tips li{margin:4px 0}
   <button id="mPoles" class="c" aria-pressed="false">6 · Sloupy</button>
   <button id="mNums" class="g" aria-pressed="false">7 · Součet čísel</button>
   <button id="mHand" class="h" aria-pressed="false">8 · Ruka</button>
+  <button id="mBody" class="b" aria-pressed="false">9 · Tělo<span class="new">NOVÉ</span></button>
 </div>
 <p id="hint"></p>
 
@@ -118,6 +129,12 @@ ul.tips li{margin:4px 0}
 <div id="handPanel" aria-live="polite">
   <div id="handOut"><small>Ruka</small><br>Žádná ruka</div>
   <p id="handStat"></p>
+</div>
+
+<div id="bodyPanel" aria-live="polite">
+  <div id="bodyOut"><small>Tělo</small><br>Žádná postava</div>
+  <div id="bodyRow"><button id="bReps">Dřepy: 0 · vynulovat</button></div>
+  <p id="bodyStat"></p>
 </div>
 
 <div id="colPanel">
@@ -203,6 +220,8 @@ ul.tips li{margin:4px 0}
     <li>Čtení číslic běží přímo v telefonu, obraz se nikam neodesílá.</li>
     <li>Ruka: hotový model ruky (MediaPipe od Googlu) najde až dvě ruce a na každé 21 bodů. Ukáže kostru, levou nebo pravou ruku, počet zvednutých prstů a gesto (✊ ✋ ✌ ☝ 👍 👎 👌 🤘 🤟 🤙). Model se poprvé stahuje asi 23 MB, pak běží v telefonu bez internetu.</li>
     <li>Zvednutým ukazováčkem (☝) kreslíš do vzduchu, čára za 3 sekundy zmizí. Palcem a ukazováčkem (🤏) ukážeš mezeru a aplikace ji změří.</li>
+    <li>Tělo: hotový model postavy (MediaPipe Pose od Googlu) najde až dva lidi a na každém 33 bodů (hlava, ramena, lokty, zápěstí, boky, kolena, kotníky, chodidla). Ukáže kostru, úhly v loktech a kolenou, polohu (stoj, dřep, ruce nahoře, T, sed…) a počítá dřepy. Model se poprvé stahuje asi 9 MB.</li>
+    <li>Nejlépe funguje, když je v záběru celá postava od hlavy po chodidla, asi 2 až 4 metry od telefonu. Výška postavy a šířka ramen bez kalibrace jsou odhad z 3D modelu (znak ≈).</li>
     <li>Rozměry ruky bez kalibrace jsou odhad z 3D modelu (znak ≈). Po kalibraci se měří podle obrazu, ruka ale musí být ve stejné vzdálenosti od objektivu jako reference.</li>
   </ul>
 </section>
@@ -246,6 +265,7 @@ function hint(){
   else if(mode==='poles')h='Namiř na sloupy zepředu, telefon drž svisle. Hledám svislé předměty automaticky.'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.');
   else if(mode==='stairs')h='Namiř na schody zepředu, aby hrany stupňů byly vodorovně. Každý nalezený schod označím čarou a číslem.';
   else if(mode==='cols')h=colMode==='auto'?'Namiř na sedačky. Hledám nejvýraznější barvu v záběru (čtvereček u posuvníku).'+(mmPerPx()?'':' Pro rozměry nejdřív udělej kalibraci.'):(sample?'Hledám sedačky podle barvy. Ťuknutím vybereš jinou.':'Ťukni na <b>jednu sedačku</b>, podle její barvy najdu ostatní.');
+  else if(mode==='body')h='Postav se do záběru celý, od hlavy po chodidla (telefon asi 2 až 4 m daleko). Kostru, úhly kloubů a polohu těla ukážu živě a počítám dřepy.';
   else if(mode==='hand')h='Ukaž do kamery ruku (klidně obě). Kostru, zvednuté prsty a gesto ukážu živě. Zvednutým ukazováčkem kreslíš do vzduchu, palcem a ukazováčkem (🤏) měříš mezeru mezi nimi.';
   else if(!mmPerPx())h='Nejdřív dokonči kalibraci.';
   else h=pend?'Ťukni na <b>druhý</b> bod měření.':'Ťukni na <b>první</b> bod měření.';
@@ -253,19 +273,20 @@ function hint(){
 }
 function setMode(m){
   mode=m;
-  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles'],['mNums','nums'],['mHand','hand']])$('#'+id).setAttribute('aria-pressed',m===v);
+  for(const [id,v] of [['mCal','cal'],['mMeas','meas'],['mCrates','crates'],['mCols','cols'],['mStairs','stairs'],['mPoles','poles'],['mNums','nums'],['mHand','hand'],['mBody','body']])$('#'+id).setAttribute('aria-pressed',m===v);
   const det=m==='cols'||m==='stairs'||m==='poles'||m==='crates';
   $('#colPanel').style.display=det?'block':'none';
   $('#numPanel').style.display=m==='nums'?'block':'none';
   $('#handPanel').style.display=m==='hand'?'block':'none';hands=[];trail=[];handKey=-1;if(m==='hand')loadHand();
+  $('#bodyPanel').style.display=m==='body'?'block':'none';bodies=[];bodyKey=-1;if(m==='body')loadBody();
   nums=[];numOff=[];numKey=-1;if(m==='nums')loadOcr();
   $('#cRow').style.display=m==='cols'?'flex':'none';
   $('#crRow').style.display=m==='crates'?'flex':'none';
   $('#sw').style.display=m==='cols'?'inline-block':'none';
   $('#sensLbl').textContent=m==='cols'||m==='crates'?'Tolerance barvy':'Citlivost';
   $('#bCrateCal').style.display=m==='crates'?'block':'none';
-  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky',nums:'Součet čísel',hand:'Ruka'}[m];
-  $('#fsCount').classList.toggle('on',det||m==='nums'||m==='hand');
+  $('#fsMode').textContent='Režim: '+{cal:'Kalibrace',meas:'Měření',cols:'Sedačky',stairs:'Schody',poles:'Sloupy',crates:'Přepravky',nums:'Součet čísel',hand:'Ruka',body:'Tělo'}[m];
+  $('#fsCount').classList.toggle('on',det||m==='nums'||m==='hand'||m==='body');
   pillars=[];tracks=[];hasMask=false;steps=[];stepHist=[];lockPt=null;
   $('#count').innerHTML='0 <small>'+({stairs:'schodů',poles:'sloupů',crates:'přepravek'}[m]||'sedaček')+'</small>';$('#fsCount').textContent='';if(m==='nums')showSum();
   pend=null;hint();list();
@@ -1644,6 +1665,124 @@ function handList(){
       +` · jistota modelu ${fmt(h.sc*100,0)} %</small></span></li>`}).join('')
     +(k?'':'<li style="color:var(--mut);font-size:14px">Rozměry se znakem ≈ jsou odhad z 3D modelu ruky (předpokládá běžnou velikost ruky). Pro měření podle obrazu udělej kalibraci a drž ruku ve stejné vzdálenosti jako referenci.</li>');
 }
+/* ---------- režim 9 · Tělo ----------
+   Hotový model postavy MediaPipe Pose Landmarker „full“ (Google, licence Apache 2.0): 33 bodů na každém člověku, až 2 lidé.
+   Používá stejnou knihovnu a WebAssembly jako režim Ruka (složka ruka/), model leží v repu ve složce telo/.
+   Obraz se nikam neodesílá, vše běží v telefonu. */
+let pl=null,plLoad=null,plDev='',bodies=[],bodyTs=0,bodyVT=-1,bodyKey=-1,bodyN=0,bodyFpsT=0,bodyFps=0,reps=0,repDown=false;
+/* body 0 nos, 1–6 oči, 7–8 uši, 9–10 ústa, 11–12 ramena, 13–14 lokty, 15–16 zápěstí, 17–22 prsty ruky,
+   23–24 boky, 25–26 kolena, 27–28 kotníky, 29–30 paty, 31–32 špičky. Liché = levá strana člověka, sudé = pravá. */
+const BODY_BONES=[[0,1],[1,2],[2,3],[3,7],[0,4],[4,5],[5,6],[6,8],[9,10],
+  [11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[17,19],[12,14],[14,16],[16,18],[16,20],[16,22],[18,20],
+  [11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],[27,29],[28,30],[29,31],[30,32],[27,31],[28,32]];
+const BCOL_L='#3fd0e0',BCOL_R='#ff6bcb',BCOL_C='#eef4f2';
+const bodySide=i=>i<11?(i===0?0:[1,2,3,7,9].includes(i)?1:2):i%2?1:2;
+const boneColB=(a,b)=>{const sa=bodySide(a),sb=bodySide(b);return sa===sb?(sa===1?BCOL_L:sa===2?BCOL_R:BCOL_C):BCOL_C};
+function bodyStat(t){const el=$('#bodyStat');if(el.textContent!==t)el.textContent=t}
+function loadBody(){
+  if(pl||plLoad)return plLoad;
+  bodyStat('Načítám model postavy (asi 9 MB, jen poprvé, pak je v telefonu uložený)…');
+  const base=new URL('ruka/',location.href).href,model=new URL('telo/pose_landmarker_full.task?v=3.5',location.href).href,v='?v=3.4';
+  plLoad=import(base+'vision_bundle.mjs'+v).then(async m=>{
+    const fs={wasmLoaderPath:base+'vision_wasm_internal.js'+v,wasmBinaryPath:base+'vision_wasm_internal.wasm'+v};
+    const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:2,
+      minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+    try{pl=await m.PoseLandmarker.createFromOptions(fs,opt('GPU'));plDev='grafický čip'}
+    catch(e){console.warn('Tělo: GPU nejde, zkouším procesor',e);pl=await m.PoseLandmarker.createFromOptions(fs,opt('CPU'));plDev='procesor'}
+    bodyStat('Model postavy je připravený ('+plDev+'). Postav se do záběru celý.');
+  }).catch(e=>{pl=null;plLoad=null;console.error(e);
+    bodyStat('Model postavy se nepodařilo načíst ('+(e&&e.message||e)+'). Zkontroluj internet a přepni na režim Tělo znovu.')});
+  return plLoad;
+}
+/* úhel v kloubu b (stupně) ze 3D souřadnic modelu, takže nezáleží na natočení člověka ke kameře */
+const ang3=(a,b,c)=>Math.acos(Math.max(-1,Math.min(1,cos3(v3(b,a),v3(b,c)))))*180/Math.PI;
+const mid3=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2});
+function bodyInfo(l,w){
+  const vis=i=>(l[i].v??1)>.5;
+  const A={lElb:ang3(w[11],w[13],w[15]),rElb:ang3(w[12],w[14],w[16]),lKnee:ang3(w[23],w[25],w[27]),rKnee:ang3(w[24],w[26],w[28]),
+    lHip:ang3(w[11],w[23],w[25]),rHip:ang3(w[12],w[24],w[26]),lSh:ang3(w[23],w[11],w[13]),rSh:ang3(w[24],w[12],w[14])};
+  const legsVis=vis(25)&&vis(26)&&vis(27)&&vis(28),knee=(A.lKnee+A.rKnee)/2;
+  const sh={x:(l[11].x+l[12].x)/2,y:(l[11].y+l[12].y)/2},hp={x:(l[23].x+l[24].x)/2,y:(l[23].y+l[24].y)/2};
+  const torsoLen=Math.hypot(sh.x-hp.x,sh.y-hp.y)||1,lying=Math.abs(sh.x-hp.x)>Math.abs(sh.y-hp.y)*1.3;
+  let p;
+  if(lying)p=['🛌','leží'];
+  else if(l[15].y<l[0].y&&l[16].y<l[0].y)p=['🙌','obě ruce nahoře'];
+  else if(A.lSh>65&&A.lSh<115&&A.rSh>65&&A.rSh<115&&A.lElb>145&&A.rElb>145)p=['✈','upažení (T)'];
+  else if(l[15].y<l[0].y)p=['🙋','levá ruka nahoře'];
+  else if(l[16].y<l[0].y)p=['🙋','pravá ruka nahoře'];
+  else if(legsVis&&knee<115&&(A.lHip+A.rHip)/2<125)p=['🏋','dřep / sed'];
+  else if(legsVis&&Math.abs(l[27].y-l[28].y)>torsoLen*.45&&Math.max(A.lKnee,A.rKnee)>155)p=['🦩','stoj na jedné noze'];
+  else if(legsVis&&knee<155)p=['🧍','pokrčená kolena'];
+  else if(!legsVis)p=['🧍','vidím jen horní polovinu'];
+  else p=['🧍','stoj'];
+  /* rozměry z 3D modelu v metrech (model předpokládá běžnou postavu) */
+  const leg=(d3(w[23],w[25])+d3(w[25],w[27])+d3(w[24],w[26])+d3(w[26],w[28]))/2;
+  const torso=d3(mid3(w[23],w[24]),mid3(w[11],w[12])),neck=d3(mid3(w[11],w[12]),mid3(w[7],w[8]));
+  const height=legsVis?.07+leg+torso+neck+.12:0;
+  return{A,p,knee,legsVis,height,shoulder:d3(w[11],w[12]),arm:(d3(w[11],w[13])+d3(w[13],w[15])+d3(w[12],w[14])+d3(w[14],w[16]))/2};
+}
+function bodyTick(t){
+  if(!pl){if(!plLoad)loadBody();return}
+  const el=src();
+  if(frozen){if(bodyKey===freezeNo)return;bodyKey=freezeNo}
+  else{if(video.currentTime===bodyVT)return;bodyVT=video.currentTime;bodyKey=-1}
+  bodyTs=Math.max(bodyTs+1,Math.round(t));
+  let r;
+  try{r=pl.detectForVideo(el,bodyTs)}catch(e){console.error(e);bodyStat('Chyba modelu postavy: '+(e&&e.message||e));return}
+  /* postavu bereme, jen když model jistě vidí obě ramena (jinak jde většinou o kus těla nebo omyl) */
+  bodies=(r.landmarks||[]).map((lm,i)=>[lm,i]).filter(([lm])=>[11,12].reduce((a,j)=>a+(lm[j].visibility??1),0)/2>.6).map(([lm,i])=>{
+    const l=lm.map(p=>({x:p.x*W,y:p.y*H,v:p.visibility})),w=r.worldLandmarks[i];
+    const xs=l.map(p=>p.x),ys=l.map(p=>p.y);
+    return{l,w,...bodyInfo(l,w),size:(Math.max(...xs)-Math.min(...xs))*(Math.max(...ys)-Math.min(...ys))};
+  }).sort((a,b)=>a.l[0].x-b.l[0].x);
+  /* počítání dřepů u největší postavy: dolů pod 100° v kolenou, nahoru nad 160° */
+  const main=bodies.reduce((m,b)=>!m||b.size>m.size?b:m,null);
+  if(main&&main.legsVis&&!frozen){if(main.knee<100)repDown=true;else if(main.knee>160&&repDown){repDown=false;reps++}}
+  bodyRepTxt();
+  bodyN++;if(t-bodyFpsT>1000){bodyFps=bodyN*1000/(t-bodyFpsT);bodyN=0;bodyFpsT=t}
+  bodyStat(frozen?'Zmrazený snímek: postava změřená na zastaveném obraze.':`Model běží v telefonu (${plDev}) · ${fmt(bodyFps,0)} snímků/s`);
+  showBodies();
+}
+function bodyRepTxt(){const t=`Dřepy: ${reps}${repDown?' ↓':''} · vynulovat`,b=$('#bReps');if(b.textContent!==t)b.textContent=t}
+/* délka v mm: s kalibrací podle obrazu (platí ve vzdálenosti reference), jinak odhad z 3D modelu */
+const bodyMM=(b,a,c)=>{const k=mmPerPx();return k?{mm:dist(b.l[a],b.l[c])*k,est:false}:{mm:d3(b.w[a],b.w[c])*1000,est:true}};
+function showBodies(){
+  const n=bodies.length;
+  const html=n?bodies.map(b=>`${b.p[0]} <small>${b.p[1]}</small>`).join('<br>'):'<small>Tělo</small><br>Žádná postava';
+  const el=$('#bodyOut');if(el.innerHTML!==html)el.innerHTML=html;
+  const fc=n?bodies.map(b=>b.p[0]+' '+b.p[1]).join('  ')+(reps?' · dřepy '+reps:''):'';
+  if($('#fsCount').textContent!==fc)$('#fsCount').textContent=fc;
+  list();
+}
+function drawBodies(){
+  const k=s*dpr;
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(const b of bodies){
+    const L=b.l.map(p=>({x:p.x*k,y:p.y*k,v:p.v??1})),ok=i=>L[i].v>.5;
+    for(const pass of [0,1])for(const [a,c] of BODY_BONES){if(!ok(a)||!ok(c))continue;
+      ctx.strokeStyle=pass?boneColB(a,c):'#000a';ctx.lineWidth=(pass?(a<11?2:5):(a<11?5:9))*dpr;
+      ctx.beginPath();ctx.moveTo(L[a].x,L[a].y);ctx.lineTo(L[c].x,L[c].y);ctx.stroke()}
+    L.forEach((p,i)=>{if(p.v<=.5||(i>0&&i<11))return;const sd=bodySide(i);
+      ctx.beginPath();ctx.arc(p.x,p.y,(i>=11&&i<=16||i>=23&&i<=28?6:4)*dpr,0,7);ctx.fillStyle=sd===1?BCOL_L:sd===2?BCOL_R:'#ffd23f';ctx.fill();
+      ctx.lineWidth=2*dpr;ctx.strokeStyle='#000';ctx.stroke()});
+    /* úhly v loktech a kolenou */
+    for(const [j,a] of [[13,'lElb'],[14,'rElb'],[25,'lKnee'],[26,'rKnee']])if(ok(j))tag(fmt(b.A[a],0)+'°',L[j].x+(j%2?-30:30)*dpr,L[j].y,j%2?BCOL_L:BCOL_R);
+    const xs=L.filter(p=>p.v>.5).map(p=>p.x),top=Math.min(...L.filter(p=>p.v>.5).map(p=>p.y));
+    if(xs.length)tag(`${b.p[0]} ${b.p[1]}`,(Math.min(...xs)+Math.max(...xs))/2,Math.max(16*dpr,top-26*dpr),'#ff6bcb');
+  }
+}
+function bodyList(){
+  $('#listTitle').textContent='Tělo';
+  if(!bodies.length)return'<li style="color:var(--mut)">Žádná postava v záběru. Ustup dál, ať je vidět celé tělo.</li>';
+  const deg=a=>fmt(a,0)+'°';
+  return bodies.map((b,i)=>`<li><span class="n">${i+1}.</span><span class="v b">${b.p[0]} ${b.p[1]}`
+      +` <small>· lokty L ${deg(b.A.lElb)} / P ${deg(b.A.rElb)} ${b.legsVis?` · kolena L ${deg(b.A.lKnee)} / P ${deg(b.A.rKnee)} · kyčle L ${deg(b.A.lHip)} / P ${deg(b.A.rHip)}`:' · nohy nejsou vidět'}`
+      +(b.height?` · výška postavy ≈ ${fmt(b.height*100,0)} cm`:'')
+      +` · ramena ${cmTxt(bodyMM(b,11,12))} · paže (rameno–zápěstí) ≈ ${fmt(b.arm*100,0)} cm`
+      +`</small></span></li>`).join('')
+    +`<li><span class="v b">Dřepy: ${reps}</span></li>`
+    +'<li style="color:var(--mut);font-size:14px">L = levá a P = pravá strana člověka (levá je tyrkysová, pravá růžová). Úhel 180° = natažený kloub. Výška a délky se znakem ≈ jsou odhad z 3D modelu postavy.</li>';
+}
 function draw(t){
   if(!running)return;
   if(video.videoWidth&&(video.videoWidth!==W||video.videoHeight!==H)&&!frozen){W=video.videoWidth;H=video.videoHeight;fit()}
@@ -1655,6 +1794,7 @@ function draw(t){
     if(mode==='stairs')drawSteps();
     if(mode==='nums'){ocrTick(t);drawNums()}
     if(mode==='hand'){handTick(t);drawHands()}
+    if(mode==='body'){bodyTick(t);drawBodies()}
     const k=mmPerPx();
     if(mode==='cal'){
       if(ref.length===2)seg(ref[0],ref[1],'#3fd0e0',fmt(refMM())+' mm');
@@ -1695,6 +1835,8 @@ function list(){
       :'<li style="color:var(--mut)">Žádná červená přepravka nenalezena.</li>';
   }else if(mode==='hand'){
     h=handList();
+  }else if(mode==='body'){
+    h=bodyList();
   }else if(mode==='nums'){
     $('#listTitle').textContent='Sčítaná čísla';
     const on=nums.filter(q=>!q.off),d=numDec();
@@ -1749,7 +1891,7 @@ cv.addEventListener('pointerdown',e=>{
   const p=toImg(e);
   if(mode==='crates'){lockPt=p;tracks=[];pillars=[];hint();return}
   if(mode==='nums'){tapNum(p);return}
-  if(mode==='stairs'||mode==='poles'||mode==='hand')return;
+  if(mode==='stairs'||mode==='poles'||mode==='hand'||mode==='body')return;
   if(mode==='cols'){pickColor(p);return}
   cv.setPointerCapture(e.pointerId);
   let h=hit(p);
@@ -1779,7 +1921,7 @@ async function toggleFs(){
 }
 $('#bFs').onclick=toggleFs;$('#fsExit').onclick=toggleFs;
 $('#fsFreeze').onclick=()=>$('#bFreeze').click();
-$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles','nums','hand'];setMode(o[(o.indexOf(mode)+1)%o.length])};
+$('#fsMode').onclick=()=>{const o=['cal','meas','crates','cols','stairs','poles','nums','hand','body'];setMode(o[(o.indexOf(mode)+1)%o.length])};
 document.addEventListener('fullscreenchange',()=>{fit();$('#bFs').textContent=document.fullscreenElement?'Zavřít celou obrazovku':'⛶ Celá obrazovka'});
 $('#bFreeze').onclick=()=>{
   if(!running)return;
@@ -1835,6 +1977,8 @@ $('#mCrates').onclick=()=>setMode('crates');
 $('#mPoles').onclick=()=>setMode('poles');
 $('#mNums').onclick=()=>setMode('nums');
 $('#mHand').onclick=()=>setMode('hand');
+$('#mBody').onclick=()=>setMode('body');
+$('#bReps').onclick=()=>{reps=0;repDown=false;bodyRepTxt()};
 $('#cAuto').onclick=()=>setColMode('auto');
 for(const [id,v] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+id).onclick=()=>{
   crateSide=v;for(const [j,w] of [['sAuto','auto'],['sLong','long'],['sShort','short']])$('#'+j).setAttribute('aria-pressed',v===w);
