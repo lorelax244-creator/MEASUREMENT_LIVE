@@ -83,12 +83,48 @@ h2{font-size:20px;margin:12px 0 8px}
 ul.tips{padding-left:20px;color:var(--mut);margin:0}
 ul.tips li{margin:4px 0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#zamek{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px}
+body.zamceno #zamek{display:flex}
+body.zamceno>:not(#zamek){display:none!important}
+#zamek form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px}
+#zamek input{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 14px}
+#zamekChyba{color:#ff8a7a;min-height:1.5em;margin:0}
 </style>
 </head>
-<body>
+<body class="zamceno">
+<div id="zamek">
+  <form id="zamekForm" autocomplete="off">
+    <h1>Měření objektů</h1>
+    <label for="zamekHeslo">Zadej heslo</label>
+    <input id="zamekHeslo" type="password" autocomplete="current-password" required>
+    <button class="pri" type="submit">Odemknout</button>
+    <p id="zamekChyba" role="alert"></p>
+  </form>
+</div>
+<script>
+{
+  // Jen otisk SHA-256 (sůl + heslo velkými písmeny); heslo samotné v kódu není.
+  const SUL='measurement_live:',OTISK='5f7adb6a323378bdb67eb29cf7ee02f6abb7f4cfbac625562e49d3b6d4837f6b',KLIC='mereni_odemceno';
+  const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const otisk=async t=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(SUL+t.trim().toUpperCase())));
+  const body=document.body;
+  try{if(localStorage.getItem(KLIC)===OTISK)body.classList.remove('zamceno');}catch(e){}
+  if(body.classList.contains('zamceno'))document.getElementById('zamekHeslo').focus();
+  document.getElementById('zamekForm').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const inp=document.getElementById('zamekHeslo'),chyba=document.getElementById('zamekChyba');
+    if(!crypto.subtle){chyba.textContent='Stránka musí běžet přes https.';return;}
+    if(await otisk(inp.value)===OTISK){
+      try{localStorage.setItem(KLIC,OTISK);}catch(e){}
+      inp.value='';chyba.textContent='';body.classList.remove('zamceno');
+    }else{chyba.textContent='Špatné heslo.';inp.select();}
+  });
+  window.zamknout=()=>{try{localStorage.removeItem(KLIC);}catch(e){}location.reload();};
+}
+</script>
 <header>
-  <h1>Měření objektů<span class="ver">živá verze 3.5</span></h1>
-  <button id="torch" aria-pressed="false" hidden>Svítilna</button>
+  <h1>Měření objektů<span class="ver">živá verze 3.6</span></h1>
+  <span style="display:flex;gap:8px"><button id="torch" aria-pressed="false" hidden>Svítilna</button><button id="bZamknout" onclick="zamknout()">Zamknout</button></span>
 </header>
 
 <div id="wrap">
